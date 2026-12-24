@@ -1,30 +1,49 @@
 # SubTrack
 
-Track subscriptions and mobile recharges in INR across multiple account labels. View monthly totals, the next 30 days of payments and a 12-month forecast. Export a calendar file with optional reminders and hidden merchant names. Calendar exports are snapshots.
+[Open SubTrack](https://subtrack-seven-hazel.vercel.app)
 
-The React frontend includes custom billing intervals, a 28-day preset, image uploads, a searchable brand catalog and optional Three.js motion. Vercel Functions handle authentication and per-user storage in private Vercel Blob storage or Neon PostgreSQL. No email inbox or calendar permissions are needed.
+Manage recurring subscriptions and mobile recharges across account labels. The calendar supports monthly, annual, 28-day and custom intervals, an INR forecast, image uploads, 3,400+ brand icons and optional Three.js motion. Export a calendar snapshot with optional reminders and a privacy mode for work calendars.
+
+## Architecture
+
+React and Vite serve the interface. Python FastAPI handles registration, sessions, subscription data and optional AI icon discovery. Vercel Blob holds private per-user records with conditional writes. The earlier Node and PostgreSQL implementation remains in Git history at 0444066.
 
 ## Development
 
-Use Node.js 22 or 24. Run `npm ci`, `npm test` and `npm run build`. Tests use an embedded PostgreSQL instance with synthetic records. The Vite development server alone does not run the API. Use `vercel dev` for functions with a dedicated development project and an HTTPS origin. Keep development and production databases separate.
+Use Python 3.12 and Node.js 22 or newer. From the repository root, run
 
-## Deployment
+```sh
+python -m venv .venv
+source .venv/bin/activate
+python -m pip install -r requirements.txt pytest uvicorn
+npm ci
+npm test
+python -m pytest -q
+npm run build
+```
 
-1. Import the GitHub repository as a Vite project on Vercel. Set the production domain as APP_ORIGIN with HTTPS and no trailing slash.
-2. Connect a private Vercel Blob store to production to supply BLOB_READ_WRITE_TOKEN. Alternatively, attach a Neon database and apply schema.sql with the SQL editor or psql. Set DATABASE_URL on the server with TLS enabled.
-3. Username and password login works by default. For optional GitHub login, register an OAuth App at https://github.com/settings/developers with the production origin as homepage and the same origin followed by /api/callback as callback URL. Save GITHUB_CLIENT_ID and GITHUB_CLIENT_SECRET in Vercel environment settings and set VITE_GITHUB_LOGIN=true.
-4. Redeploy. Test with two accounts. Create a record in one account, sign out and check it is absent from the other.
+On Windows, activate the environment with `.venv\\Scripts\\Activate.ps1`. Run FastAPI with `python -m uvicorn api.index:app --reload`. Check `/api/health`. Use a separate private test store and HTTPS origin for interactive sign-in. Vite alone only serves the frontend. Unit tests use in-memory storage and synthetic logins.
 
-The browser receives a Secure, HttpOnly, SameSite cookie. The server stores only a hash of each session token, expires it after seven days and revokes it on logout. Password login uses salted scrypt and per-IP and per-handle attempt limits. There is no password recovery. OAuth uses state and PKCE. GitHub access tokens are discarded after profile lookup. Writes use version checks to reject stale updates. The account limit is 500 entries or 2 MB. Browser imports require explicit confirmation on the same origin.
+## Deploy from GitHub
 
-## Optional nightly icons
+1. Import the repository in Vercel as a Vite project. The build uses npm run build and emits dist. API requests route to api/index.py.
+2. Connect a **private** Vercel Blob store to production. The integration provides BLOB_READ_WRITE_TOKEN. Set SUBTRACK_BLOB_ID to the store identifier with or without the store_ prefix.
+3. Set APP_ORIGIN to the canonical HTTPS production origin without a trailing slash. Use this hostname to sign in. Keep server credentials in Vercel, outside the repository. Never share production storage with untrusted preview branches.
+4. Deploy and verify /api/health. An unsigned request to /api/account returns 401. Create an account with a unique username and a password of at least 12 characters. Email recovery is unavailable.
+5. Optional GitHub OAuth requires a GitHub OAuth App with the production origin as homepage and /api/callback on the same origin as callback. Set GITHUB_CLIENT_ID, GITHUB_CLIENT_SECRET and VITE_GITHUB_LOGIN=true, then redeploy. This is independent of GitHub deployment access.
 
-Automatic lookup requires the PostgreSQL option. The built-in icon catalog and manual uploads work independently. To enable paid AI lookup, configure OPENAI_API_KEY and a random CRON_SECRET on the server and set VITE_ICON_LOOKUP=true at build time. Opted-in missing brand names go to OpenAI and candidate domains go to Google's favicon service. The scheduled function runs at 18:00 UTC, processes up to five names per run and skips uncertain matches. Provider fees and hosting plan limits may apply.
+## Security and storage
+
+Salted scrypt verifiers, IP and username attempt limits, Secure HttpOnly SameSite cookies and seven-day server sessions protect sign-in. Sign-out deletes the session. The API derives identity from the session and rejects cross-origin writes and stale versions. Account records are capped at 500 subscriptions and 2 MB. No inbox access is required. Calendar exports are snapshots. Data stored on different origins is separate.
+
+## Optional AI icons
+
+The built-in catalog and manual uploads work without AI. To opt in to paid processing, configure OPENAI_API_KEY, a random CRON_SECRET and VITE_ICON_LOOKUP=true. Users must enable lookup for individual services. The Python job in backend/icons.py processes up to five names per run. It sends the service name to OpenAI and the matched domain to Google's favicon service. It skips unmatched names after three attempts. The daily cron targets 18:00 UTC. Provider fees and hosting limits may apply.
 
 ## License
 
-MIT for the project code. Third-party libraries, Inter fonts and Simple Icons retain their respective licenses. Brand names and trademarks belong to their owners.
+MIT for project code. Third-party libraries, Inter fonts and Simple Icons retain their respective licenses. Brand names and trademarks belong to their owners.
 
-## Storage
+## Appearance and demo
 
-Set only one storage provider. DATABASE_URL takes precedence. Switching providers does not move accounts or subscription records. Keep object storage private. Production credentials belong only in Vercel settings. Never share a production store with untrusted preview branches.
+Open [the interactive demo](https://subtrack-seven-hazel.vercel.app/?demo=1) for a sample calendar without account access. Demo entries reset on reload. Choose Light, Dark or Match device in Settings. The falling square background has an independent switch and honors reduced motion.

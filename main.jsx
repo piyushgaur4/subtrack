@@ -1,3 +1,4 @@
+import { Appearance, ThemeControls } from "./Appearance";
 import { Login, SignOut } from "./Login";
 import Coins from "./Coins";
 import React, { useEffect, useState as state } from "react";
@@ -35,6 +36,7 @@ import {
 const today = date(iso(new Date())),
   key = "subtrack-v1";
 const total = (rows) => rows.reduce((sum, r) => sum + r.price, 0);
+const empty = [];
 const tabs = ["Calendar", "Subscriptions", "Insights"];
 function Modal({ title, close, children }) {
   return (
@@ -111,7 +113,7 @@ function App({ user, persist }) {
       ...items.map((s) => s.account),
     ]),
   ];
-  const matches = useMatches(items);
+  const matches = useMatches(user.demo ? empty : items);
   const filtered = items.filter((s) => !account || s.account === account);
   const current = events(filtered, m, offset(month(m, 1), -1)),
     next = events(filtered, today, offset(today, 29));
@@ -259,6 +261,11 @@ function App({ user, persist }) {
             </select>
             <ChevronDown />
           </div>
+          {!user.demo && (
+            <div className="navTheme">
+              <ThemeControls />
+            </div>
+          )}
           <button aria-label="Settings" onClick={() => show("settings")}>
             <Settings2 />
           </button>
@@ -266,6 +273,14 @@ function App({ user, persist }) {
       </div>
       <main className={motion ? "motion" : ""}>
         {error && <p>{error}</p>}
+        {user.demo && (
+          <aside className="demoBar">
+            <strong>Demo</strong>
+            <span>Sample data</span>
+            <ThemeControls />
+            {location.protocol !== "file:" && <a href="/">Sign in</a>}
+          </aside>
+        )}
         <header className="top">
           <h1>
             {
@@ -444,11 +459,13 @@ function App({ user, persist }) {
             <button onClick={() => show("clear")}>Remove sample data</button>
           )}
           <span>
-            {saving
-              ? "Saving…"
-              : user.items === null
-                ? "Signed in"
-                : "Saved to your account"}
+            {user.demo
+              ? "Demo · Changes reset on reload"
+              : saving
+                ? "Saving…"
+                : user.items === null
+                  ? "Signed in"
+                  : "Saved to your account"}
           </span>
         </footer>
       </main>
@@ -588,7 +605,9 @@ function App({ user, persist }) {
           {modal === "settings" && (
             <>
               <strong className="session">{user.email}</strong>
-              <SignOut />
+              {!user.demo && <SignOut />}
+              <h2>Appearance</h2>
+              <ThemeControls full />
               <label className="motionOption">
                 <input
                   type="checkbox"
@@ -599,7 +618,9 @@ function App({ user, persist }) {
               </label>
               <small>Follows your device’s reduced motion setting.</small>
               <p>
-                Subscriptions and uploaded icons are saved to your account.
+                {user.demo
+                  ? "Demo changes disappear when you reload."
+                  : "Subscriptions and uploaded icons are saved to your account."}
                 Account labels group services without connecting to your inbox.
               </p>
               {items.some((i) => i.id.startsWith("demo")) && (
@@ -691,4 +712,18 @@ function App({ user, persist }) {
     </>
   );
 }
-createRoot(document.getElementById("root")).render(<Login App={App} />);
+function Demo() {
+  const [rows, saveRows] = state(() => samples(today));
+  return (
+    <App
+      user={{ demo: true, email: "Demo workspace", items: rows }}
+      persist={async (next) => saveRows(next)}
+    />
+  );
+}
+const demo =
+  new URLSearchParams(location.search).get("demo") === "1" ||
+  location.protocol === "file:";
+createRoot(document.getElementById("root")).render(
+  <Appearance>{demo ? <Demo /> : <Login App={App} />}</Appearance>,
+);

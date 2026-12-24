@@ -861,3 +861,202 @@ dialog {
   margin: 10px 0;
   color: #336859;
 }
+html {
+  color-scheme: light;
+}
+#root {
+  isolation: isolate;
+}
+.rain {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  z-index: -1;
+  overflow: hidden;
+}
+.rain canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+.appearance,
+.appearance > div,
+.demoBar {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.appearance > div {
+  gap: 2px;
+  padding: 3px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: #f0f5f2;
+}
+.appearance button,
+.gate .appearance button {
+  padding: 8px;
+  margin: 0;
+  width: auto;
+  white-space: nowrap;
+  border-radius: 8px;
+  color: #546760;
+}
+.appearance button[aria-pressed="true"] {
+  background: white;
+  color: #087756;
+  box-shadow: 0 1px 4px #102d201a;
+}
+.appearance > button[aria-pressed="true"] {
+  background: #def5eb;
+}
+.appearance.expanded {
+  flex-direction: column;
+  align-items: stretch;
+  margin: 14px 0 20px;
+}
+.expanded > div > button {
+  flex: 1;
+  font-size: 13px;
+  gap: 5px;
+}
+.gateTheme {
+  display: flex;
+  justify-content: flex-end;
+  margin: -9px -9px 16px 0;
+}
+.gate .tryDemo,
+.demoBar a {
+  color: #09684c;
+  font-weight: 600;
+  text-decoration: underline;
+  text-underline-offset: 4px;
+}
+.demoBar {
+  margin-top: 20px;
+  gap: 12px;
+}
+.demoBar > strong {
+  padding: 5px 10px;
+  background: #dbf6e8;
+  color: #006c48;
+  border-radius: 9px;
+}
+.demoBar > .appearance {
+  margin-left: auto;
+}
+.demoBar + .top {
+  margin-top: 18px;
+}
+[data-theme="dark"] {
+  color-scheme: dark;
+}
+[data-theme="dark"] body {
+  background: #081510;
+  --line: #283e36;
+  --green: #0b8561;
+  --card: #12231e;
+  --ink: #f1f9f6;
+}
+[data-theme="dark"] :is(body, button, input, select, dialog) {
+  color: var(--ink);
+}
+[data-theme="dark"] :is(.bar, section, dialog, .outline, select, input, .tabs) {
+  background: var(--card);
+  border-color: var(--line);
+}
+[data-theme="dark"] .gate section {
+  background: linear-gradient(135deg, #163a2d, #12231e 55%);
+}
+[data-theme="dark"]
+  :is(small, footer, footer button, .tabs button, p, .appearance button) {
+  color: #adbfba;
+}
+[data-theme="dark"] button:hover {
+  background: #244438;
+}
+[data-theme="dark"] .primary:hover {
+  background: #087453;
+}
+[data-theme="dark"] .appearance > div {
+  background: #0b1a15;
+}
+[data-theme="dark"]
+  :is(.tabs .active, .appearance button[aria-pressed="true"], .demoBar strong) {
+  background: #1a4737;
+  color: #76f2bf;
+}
+[data-theme="dark"] :is(.session, .logout, .tryDemo, .demoBar a) {
+  color: #76f2bf;
+}
+[data-theme="dark"] .hero {
+  background: linear-gradient(107deg, #133e30, #185844);
+  color: #bdf8d9;
+}
+[data-theme="dark"] .hero h1 {
+  color: white;
+}
+[data-theme="dark"] .hero span {
+  background: #102b24ad;
+}
+[data-theme="dark"] .grid .off {
+  color: #708a81;
+}
+[data-theme="dark"] :is(.danger, .saveError) {
+  color: #ffaba8;
+}
+[data-theme="dark"] .initial {
+  color: #aaeacf;
+  background: #234539;
+}
+[data-theme="dark"] dialog::backdrop {
+  background: #0009;
+}
+:focus-visible {
+  outline: 3px solid #36b38b;
+  outline-offset: 2px;
+}
+@media (min-width: 801px) and (max-width: 1130px) {
+  .navTheme {
+    display: none;
+  }
+}
+@media (max-width: 800px) {
+  .navTheme {
+    display: none;
+  }
+  .demoBar {
+    gap: 7px;
+  }
+  .demoBar > span {
+    display: none;
+  }
+  .gate section {
+    padding: 24px;
+  }
+  .appearance button {
+    padding: 7px;
+  }
+  .expanded > div > button {
+    font-size: 12px;
+    padding: 6px 4px;
+  }
+  .gateTheme {
+    margin-bottom: 20px;
+  }
+}
+@media (max-width: 360px) {
+  .expanded > div > button svg {
+    display: none;
+  }
+  .demoBar > strong {
+    font-size: 12px;
+    padding: 5px;
+  }
+  .demoBar a {
+    font-size: 12px;
+  }
+  .demoBar button {
+    padding: 6px;
+  }
+}

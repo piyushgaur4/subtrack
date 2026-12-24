@@ -1,3 +1,4 @@
+import { ThemeControls } from "./Appearance";
 import Password from "./Password";
 import React, { useEffect, useState } from "react";
 import { Layers, LockKeyhole } from "lucide-react";
@@ -107,6 +108,9 @@ export function Login({ App }) {
   return (
     <main className="gate">
       <section>
+        <div className="gateTheme">
+          <ThemeControls />
+        </div>
         <div className="brand">
           <i>
             <Layers />
@@ -162,6 +166,9 @@ export function Login({ App }) {
         ) : (
           <p>{status === "saving" ? "Saving…" : "Checking your account…"}</p>
         )}
+        <a className="tryDemo" href="/?demo=1">
+          Explore the demo
+        </a>
       </section>
     </main>
   );
