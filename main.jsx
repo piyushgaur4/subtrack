@@ -1,0 +1,694 @@
+import { Login, SignOut } from "./Login";
+import Coins from "./Coins";
+import React, { useEffect, useState as state } from "react";
+import { createRoot } from "react-dom/client";
+import {
+  CalendarDays,
+  Layers,
+  ChartNoAxesColumn,
+  Plus,
+  ChevronLeft,
+  ChevronRight,
+  ChevronDown,
+  Download,
+  Settings2,
+  X,
+  ArrowDownWideNarrow,
+  Users,
+  Trash2,
+  Check,
+} from "lucide-react";
+import "./style.css";
+import Logo, { Picker, useMatches } from "./Logo";
+import { frequency } from "./model";
+import {
+  date,
+  month,
+  events,
+  offset,
+  fmt,
+  iso,
+  money,
+  samples,
+  calendar,
+} from "./model";
+const today = date(iso(new Date())),
+  key = "subtrack-v1";
+const total = (rows) => rows.reduce((sum, r) => sum + r.price, 0);
+const tabs = ["Calendar", "Subscriptions", "Insights"];
+function Modal({ title, close, children }) {
+  return (
+    <dialog
+      ref={(el) => {
+        if (el && !el.open) el.showModal();
+      }}
+      onCancel={close}
+      onClick={(e) => {
+        if (e.target === e.currentTarget) close();
+      }}
+    >
+      <article>
+        <header>
+          <h2>{title}</h2>
+          <button aria-label="Close" onClick={close}>
+            <X />
+          </button>
+        </header>
+        {children}
+      </article>
+    </dialog>
+  );
+}
+function App({ user, persist }) {
+  const [motion, toggleMotion] = state(() => {
+    try {
+      return localStorage.getItem("subtrack-motion") !== "off";
+    } catch {
+      return true;
+    }
+  });
+  useEffect(() => {
+    try {
+      localStorage.setItem("subtrack-motion", motion ? "on" : "off");
+    } catch {}
+  }, [motion]);
+  const items = user.items ?? [];
+  const [error, warn] = state(""),
+    [saving, busy] = state(false);
+  async function commit(next) {
+    if (saving) return false;
+    busy(true);
+    warn("");
+    try {
+      await persist(next);
+      return true;
+    } catch (e) {
+      warn(
+        e instanceof TypeError
+          ? "Network error. Check your connection and try again."
+          : e.message,
+      );
+      return false;
+    } finally {
+      busy(false);
+    }
+  }
+  const [tab, go] = state(0),
+    [m, view] = state(month(today)),
+    [account, filter] = state(""),
+    [modal, show] = state(""),
+    [draft, edit] = state({}),
+    [day, pick] = state(today),
+    [sort, order] = state(false),
+    [privacy, hide] = state(false),
+    [alarm, remind] = state(1);
+  const accounts = [
+    ...new Set([
+      "Google",
+      "iCloud",
+      "Microsoft",
+      "Work",
+      ...items.map((s) => s.account),
+    ]),
+  ];
+  const matches = useMatches(items);
+  const filtered = items.filter((s) => !account || s.account === account);
+  const current = events(filtered, m, offset(month(m, 1), -1)),
+    next = events(filtered, today, offset(today, 29));
+  const future = events(
+    filtered,
+    today,
+    offset(
+      month(today, 12),
+      Math.min(today.getDate(), offset(month(today, 13), -1).getDate()) - 2,
+    ),
+  );
+  const renewals = filtered
+    .map(
+      (s) =>
+        events([s], today, month(today, 12001), true)[0] || {
+          ...s,
+          d: date(s.start),
+        },
+    )
+    .sort((a, b) => a.d - b.d);
+  function open(s, when = today) {
+    edit(
+      s || {
+        name: "",
+        price: "",
+        cycle: "Monthly",
+        start: iso(when),
+        account: account || "Google",
+      },
+    );
+    show("edit");
+  }
+  function close() {
+    if (saving) return;
+    warn("");
+    show("");
+  }
+  async function save(e) {
+    e.preventDefault();
+    const { id, name, price, account: a, cycle, start } = draft;
+    if (!name.trim() || !a.trim() || Number(price) <= 0) return;
+    const row = {
+      id: id || crypto.randomUUID(),
+      name: name.trim(),
+      price: Number(price),
+      account: a.trim(),
+      cycle,
+      interval: Number(draft.interval ?? 28),
+      unit: draft.unit || "days",
+      icon: draft.icon,
+      lookup: draft.lookup === true,
+      start,
+    };
+    if (
+      !(await commit(
+        id ? items.map((i) => (i.id === id ? row : i)) : [...items, row],
+      ))
+    )
+      return;
+    if (account) filter(row.account);
+    if (!id || items.find((i) => i.id === id)?.start !== start)
+      view(month(date(start)));
+    close();
+  }
+  function exportFile() {
+    const url = URL.createObjectURL(
+      new Blob([calendar(future, privacy, alarm)], {
+        type: "text/calendar;charset=utf-8",
+      }),
+    );
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = "SubTrack.ics";
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(url), 5000);
+    close();
+  }
+  function list(rows, detail = false) {
+    return rows.length ? (
+      rows.map((r) => (
+        <button className="row" key={r.id + iso(r.d)} onClick={() => open(r)}>
+          <Logo name={r.name} icon={r.icon || matches[r.name]} />
+          <span>
+            <strong>{r.name}</strong>
+            <small>
+              {fmt(r.d, {
+                month: "short",
+                day: "numeric",
+                ...(detail ? { year: "numeric" } : { weekday: "short" }),
+              })}{" "}
+              · {r.account}
+            </small>
+          </span>
+          <strong>
+            {money(r.price)}
+            {detail && <small>{frequency(r)}</small>}
+          </strong>
+        </button>
+      ))
+    ) : (
+      <p>No renewals here.</p>
+    );
+  }
+  const first = offset(m, -((m.getDay() + 6) % 7)),
+    count =
+      Math.ceil(
+        (((m.getDay() + 6) % 7) + offset(month(m, 1), -1).getDate()) / 7,
+      ) * 7;
+  return (
+    <>
+      <div className="bar">
+        <nav>
+          <b className="brand">
+            <i>
+              <Layers size={23} />
+            </i>
+            SubTrack
+          </b>
+          <div className="tabs">
+            {tabs.map((t, i) => {
+              let Icon = [CalendarDays, Layers, ChartNoAxesColumn][i];
+              return (
+                <button
+                  key={t}
+                  className={tab === i ? "active" : ""}
+                  onClick={() => go(i)}
+                >
+                  <Icon />
+                  {t}
+                </button>
+              );
+            })}
+          </div>
+          <div className="account">
+            <Users />
+            <select
+              aria-label="Filter by account"
+              value={account}
+              onChange={(e) => filter(e.target.value)}
+            >
+              <option value="">All accounts</option>
+              {accounts.map((a) => (
+                <option key={a}>{a}</option>
+              ))}
+            </select>
+            <ChevronDown />
+          </div>
+          <button aria-label="Settings" onClick={() => show("settings")}>
+            <Settings2 />
+          </button>
+        </nav>
+      </div>
+      <main className={motion ? "motion" : ""}>
+        {error && <p>{error}</p>}
+        <header className="top">
+          <h1>
+            {
+              ["Subscription calendar", "Subscriptions", "Spending insights"][
+                tab
+              ]
+            }
+          </h1>
+          <div>
+            <button className="outline" onClick={() => show("export")}>
+              <Download />
+              Export calendar
+            </button>
+            <button className="primary" onClick={() => open()}>
+              <Plus />
+              Add subscription
+            </button>
+          </div>
+        </header>
+        {tab === 0 ? (
+          <div className="layout">
+            <section className="book">
+              <div className="hero">
+                <svg
+                  className="wave"
+                  viewBox="0 0 500 135"
+                  preserveAspectRatio="none"
+                  aria-hidden="true"
+                >
+                  {Array.from({ length: 34 }, (_, i) => (
+                    <path
+                      key={i}
+                      d={
+                        "M0 " +
+                        (148 - i * 1.6) +
+                        " C155 " +
+                        (158 - i * 5) +
+                        " 192 " +
+                        (-100 + i * 6) +
+                        " 330 " +
+                        (55 + i * 2.6) +
+                        " S496 " +
+                        (12 - i * 5) +
+                        " 555 " +
+                        (12 + i * 4)
+                      }
+                      fill="none"
+                      stroke="#53ac88"
+                      opacity=".48"
+                      strokeWidth=".85"
+                    />
+                  ))}
+                </svg>
+                <Coins period={iso(m)} enabled={motion} />
+                <div>
+                  Due in {fmt(m, { month: "long" })}
+                  <h1>{money(total(current))}</h1>
+                </div>
+                <span>
+                  {current.length} renewal{current.length === 1 ? "" : "s"}
+                </span>
+              </div>
+              <header className="month">
+                <h2>{fmt(m, { month: "long", year: "numeric" })}</h2>
+                <div>
+                  <button
+                    className="outline"
+                    onClick={() => view(month(today))}
+                  >
+                    Today
+                  </button>
+                  <button
+                    aria-label="Previous month"
+                    onClick={() => view(month(m, -1))}
+                  >
+                    <ChevronLeft />
+                  </button>
+                  <button
+                    aria-label="Next month"
+                    onClick={() => view(month(m, 1))}
+                  >
+                    <ChevronRight />
+                  </button>
+                </div>
+              </header>
+              <div className="grid" key={iso(m)}>
+                {"Mon Tue Wed Thu Fri Sat Sun".split(" ").map((d) => (
+                  <small key={d}>{d}</small>
+                ))}
+                {Array.from({ length: count }, (_, i) => {
+                  const d = offset(first, i),
+                    rows = current.filter((r) => iso(r.d) === iso(d)),
+                    off = d.getMonth() !== m.getMonth();
+                  return (
+                    <button
+                      key={i}
+                      className={
+                        off ? "off" : iso(d) === iso(today) ? "today" : ""
+                      }
+                      aria-label={
+                        iso(d) + " " + rows.map((r) => r.name).join(", ")
+                      }
+                      onClick={() => {
+                        if (off) view(month(d));
+                        else if (!rows.length) open(null, d);
+                        else if (rows.length === 1) open(rows[0]);
+                        else {
+                          pick(d);
+                          show("day");
+                        }
+                      }}
+                    >
+                      <span>{d.getDate()}</span>
+                      <div>
+                        {rows.slice(0, 2).map((r) => (
+                          <Logo
+                            key={r.id}
+                            name={r.name}
+                            icon={r.icon || matches[r.name]}
+                          />
+                        ))}
+                        {rows.length > 2 && <small>+{rows.length - 2}</small>}
+                      </div>
+                    </button>
+                  );
+                })}
+              </div>
+            </section>
+            <section className="agenda">
+              <header>
+                <div>
+                  <h2>Upcoming</h2>
+                  <small>Next 30 days</small>
+                </div>
+                <button className="outline" onClick={() => order(!sort)}>
+                  <ArrowDownWideNarrow />
+                  {sort ? "By amount" : "By date"}
+                </button>
+              </header>
+              {list(sort ? [...next].sort((a, b) => b.price - a.price) : next)}
+              <header className="sum">
+                <strong>Total due</strong>
+                <b>{money(total(next))}</b>
+              </header>
+            </section>
+          </div>
+        ) : tab === 1 ? (
+          <section className="panel">
+            <h2>All subscriptions ({filtered.length})</h2>
+            {list(renewals, true)}
+          </section>
+        ) : (
+          <section className="panel">
+            <h2>Next 12 months</h2>
+            <h1>{money(total(future))}</h1>
+            <p>Projected renewals by account</p>
+            {accounts.map((a) => {
+              const cost = total(future.filter((r) => r.account === a));
+              return (
+                cost > 0 && (
+                  <div key={a}>
+                    <header>
+                      <strong>{a}</strong>
+                      {money(cost)}
+                    </header>
+                    <progress value={cost} max={total(future)} />
+                  </div>
+                )
+              );
+            })}
+            {!future.length && <p>No payments due.</p>}
+          </section>
+        )}
+        <footer>
+          {items.some((i) => i.id.startsWith("demo")) && (
+            <button onClick={() => show("clear")}>Remove sample data</button>
+          )}
+          <span>
+            {saving
+              ? "Saving…"
+              : user.items === null
+                ? "Signed in"
+                : "Saved to your account"}
+          </span>
+        </footer>
+      </main>
+      {modal && (
+        <Modal
+          title={
+            {
+              edit: draft.id ? "Edit subscription" : "Add subscription",
+              day: fmt(day),
+              settings: "Settings",
+              clear: "Remove sample data?",
+              remove: "Remove subscription?",
+              export: "Export calendar",
+            }[modal]
+          }
+          close={close}
+        >
+          {error && (
+            <p role="alert" className="saveError">
+              {error}
+            </p>
+          )}
+          {modal === "edit" && (
+            <form onSubmit={save}>
+              <Picker draft={draft} edit={edit} matched={matches[draft.name]} />
+              {[
+                ["price", "Amount (₹)", "number"],
+                ["cycle", "Billing cycle"],
+                ["start", "First renewal", "date"],
+                ["account", "Account label", "text"],
+              ].map(([k, label, type]) => {
+                const props = {
+                  required: true,
+                  value: draft[k],
+                  onChange: (e) => edit({ ...draft, [k]: e.target.value }),
+                };
+                return (
+                  <React.Fragment key={k}>
+                    <label>
+                      {label}
+                      {type ? (
+                        <input
+                          {...props}
+                          type={type}
+                          maxLength={40}
+                          min={
+                            type === "number"
+                              ? 0.01
+                              : type === "date"
+                                ? "1900-01-01"
+                                : undefined
+                          }
+                          max={
+                            type === "number"
+                              ? 999999999
+                              : type === "date"
+                                ? "2100-12-31"
+                                : undefined
+                          }
+                          step={type === "number" ? 0.01 : undefined}
+                          pattern={type === "text" ? ".*\\S.*" : undefined}
+                          list={k === "account" ? "accounts" : undefined}
+                        />
+                      ) : (
+                        <select {...props}>
+                          <option>Monthly</option>
+                          <option>Every 28 days</option>
+                          <option>Yearly</option>
+                          <option>Custom</option>
+                        </select>
+                      )}
+                    </label>
+                    {k === "cycle" && draft.cycle === "Custom" && (
+                      <div className="repeat">
+                        <span>Every</span>
+                        <input
+                          aria-label="Repeat interval"
+                          type="number"
+                          required
+                          min="1"
+                          max="999"
+                          value={draft.interval ?? 28}
+                          onChange={(e) =>
+                            edit({ ...draft, interval: e.target.value })
+                          }
+                        />
+                        <select
+                          aria-label="Repeat unit"
+                          value={draft.unit || "days"}
+                          onChange={(e) =>
+                            edit({ ...draft, unit: e.target.value })
+                          }
+                        >
+                          {["days", "weeks", "months", "years"].map((u) => (
+                            <option key={u}>{u}</option>
+                          ))}
+                        </select>
+                      </div>
+                    )}
+                  </React.Fragment>
+                );
+              })}
+              <datalist id="accounts">
+                {accounts.map((a) => (
+                  <option key={a}>{a}</option>
+                ))}
+              </datalist>
+              <small>
+                Use a label like Google, iCloud or Work. No sign-in required.
+              </small>
+              <header>
+                {draft.id && (
+                  <button
+                    type="button"
+                    className="danger"
+                    onClick={() => show("remove")}
+                  >
+                    <Trash2 />
+                    Remove
+                  </button>
+                )}
+                <button disabled={saving} className="primary">
+                  <Check />
+                  Save subscription
+                </button>
+              </header>
+            </form>
+          )}
+          {modal === "day" && (
+            <>
+              {list(current.filter((r) => iso(r.d) === iso(day)))}
+              <button className="primary" onClick={() => open(null, day)}>
+                Add subscription
+              </button>
+            </>
+          )}
+          {modal === "settings" && (
+            <>
+              <strong className="session">{user.email}</strong>
+              <SignOut />
+              <label className="motionOption">
+                <input
+                  type="checkbox"
+                  checked={motion}
+                  onChange={(e) => toggleMotion(e.target.checked)}
+                />{" "}
+                Animate coins and calendar
+              </label>
+              <small>Follows your device’s reduced motion setting.</small>
+              <p>
+                Subscriptions and uploaded icons are saved to your account.
+                Account labels group services without connecting to your inbox.
+              </p>
+              {items.some((i) => i.id.startsWith("demo")) && (
+                <button className="outline" onClick={() => show("clear")}>
+                  Remove sample data
+                </button>
+              )}
+            </>
+          )}
+          {["clear", "remove"].includes(modal) && (
+            <>
+              <p>
+                {modal === "clear"
+                  ? "This removes the original examples, including edited samples. Your newly added subscriptions will stay."
+                  : "This removes " +
+                    draft.name +
+                    " from SubTrack. Billing with the provider continues."}
+              </p>
+              <header>
+                <button onClick={close}>Cancel</button>
+                <button
+                  className="danger outline"
+                  disabled={saving}
+                  onClick={async () => {
+                    if (
+                      !(await commit(
+                        items.filter((i) =>
+                          modal === "clear"
+                            ? !i.id.startsWith("demo")
+                            : i.id !== draft.id,
+                        ),
+                      ))
+                    )
+                      return;
+                    filter("");
+                    close();
+                  }}
+                >
+                  Remove
+                </button>
+              </header>
+            </>
+          )}
+          {modal === "export" && (
+            <>
+              <p>
+                {account || "All accounts"} · {future.length} renewals over the
+                next 12 months. Import the file once into Apple Calendar, Google
+                Calendar or Outlook. Changes won’t sync automatically.
+              </p>
+              {filtered.some((i) => i.id.startsWith("demo")) && (
+                <p>
+                  Includes sample data. Remove it in Settings before importing
+                  real renewals.
+                </p>
+              )}
+              <label>
+                Reminder
+                <select value={alarm} onChange={(e) => remind(+e.target.value)}>
+                  <option value="0">None</option>
+                  {[1, 3, 7].map((n) => (
+                    <option key={n} value={n}>
+                      {n} day{n > 1 ? "s" : ""} before
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <small>Some calendars ignore imported alerts.</small>
+              <label>
+                <input
+                  type="checkbox"
+                  checked={privacy}
+                  onChange={(e) => hide(e.target.checked)}
+                />{" "}
+                Hide names and prices for work
+              </label>
+              <button
+                className="primary"
+                disabled={!future.length}
+                onClick={exportFile}
+              >
+                <Download />
+                Download .ics
+              </button>
+            </>
+          )}
+        </Modal>
+      )}
+    </>
+  );
+}
+createRoot(document.getElementById("root")).render(<Login App={App} />);
