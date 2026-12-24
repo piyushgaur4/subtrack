@@ -1,6 +1,22 @@
 import { neon } from "@neondatabase/serverless";
 export function database(sql = neon(process.env.DATABASE_URL)) {
   return {
+    async allowed(key, limit) {
+      await sql`DELETE FROM subtrack_limits WHERE expires_at<=now()`;
+      const [result] =
+        await sql`INSERT INTO subtrack_limits(key_hash,expires_at,n) VALUES (${key},now()+interval '15 minutes',1) ON CONFLICT(key_hash) DO UPDATE SET n=subtrack_limits.n+1 RETURNING n`;
+      return result.n <= limit;
+    },
+    async credential(handle) {
+      const [row] =
+        await sql`SELECT salt,verifier FROM subtrack_credentials WHERE handle=${handle}`;
+      return row;
+    },
+    async create(handle, salt, verifier) {
+      const rows =
+        await sql`INSERT INTO subtrack_credentials(handle,salt,verifier) VALUES(${handle},${salt},${verifier}) ON CONFLICT DO NOTHING RETURNING handle`;
+      return rows.length === 1;
+    },
     async begin(hash, id, login) {
       await sql.transaction([
         sql`DELETE FROM subtrack_sessions WHERE expires_at<=now()`,

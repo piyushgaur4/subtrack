@@ -12,10 +12,10 @@ Use Node.js 22 or 24. Run `npm ci`, `npm test` and `npm run build`. Tests use an
 
 1. Import the GitHub repository as a Vite project on Vercel. Set the production domain as APP_ORIGIN with HTTPS and no trailing slash.
 2. Attach a Neon database and apply schema.sql with the SQL editor or psql. Set DATABASE_URL on the server with TLS enabled.
-3. For GitHub login, register an OAuth App at https://github.com/settings/developers with the production origin as homepage and the same origin followed by /api/callback as callback URL. Save GITHUB_CLIENT_ID and GITHUB_CLIENT_SECRET in Vercel environment settings.
+3. Username and password login works by default. For optional GitHub login, register an OAuth App at https://github.com/settings/developers with the production origin as homepage and the same origin followed by /api/callback as callback URL. Save GITHUB_CLIENT_ID and GITHUB_CLIENT_SECRET in Vercel environment settings and set VITE_GITHUB_LOGIN=true.
 4. Redeploy. Test with two accounts. Create a record in one account, sign out and check it is absent from the other.
 
-The browser receives a Secure, HttpOnly, SameSite cookie. The server stores only a hash of each session token, expires it after seven days and revokes it on logout. OAuth uses state and PKCE. GitHub access tokens are discarded after profile lookup. Writes use version checks to reject stale updates. The account limit is 500 entries or 2 MB. Browser imports require explicit confirmation on the same origin.
+The browser receives a Secure, HttpOnly, SameSite cookie. The server stores only a hash of each session token, expires it after seven days and revokes it on logout. Password login uses salted scrypt and per-IP and per-handle attempt limits. There is no password recovery. OAuth uses state and PKCE. GitHub access tokens are discarded after profile lookup. Writes use version checks to reject stale updates. The account limit is 500 entries or 2 MB. Browser imports require explicit confirmation on the same origin.
 
 ## Optional nightly icons
 

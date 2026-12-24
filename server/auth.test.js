@@ -1,3 +1,4 @@
+import { password } from "../api/password.js";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
@@ -66,6 +67,41 @@ test("Postgres account isolation, stale updates, logout, expiry, CSRF and data v
     assert.equal(await call("one", { items: [], version: 1 }), 409);
     assert.equal((await call("two")).items, null);
     assert.deepEqual((await call("one")).items, items);
+    const handle = "demo-user",
+      pass = "for testing only!";
+    async function attempt(action, secret = pass) {
+      const req = {
+        method: "POST",
+        headers: {
+          origin: process.env.APP_ORIGIN,
+          "x-subtrack": "1",
+          "content-type": "application/json",
+        },
+        body: { handle, action, pass: secret },
+      };
+      const res = {
+        setHeader(k, v) {
+          this.cookie = v;
+        },
+        status(c) {
+          this.code = c;
+          return this;
+        },
+        end() {
+          return this.code;
+        },
+      };
+      const code = await password(req, res, db);
+      if (code === 204)
+        assert.match(res.cookie, /Secure; HttpOnly; SameSite=Lax/);
+      return code;
+    }
+    assert.equal(await attempt("signup"), 204);
+    assert.equal(await attempt("signup"), 409);
+    assert.equal(await attempt("signin", "wrong password!"), 401);
+    assert.equal(await attempt("signin"), 204);
+    for (let i = 0; i < 6; i++) await db.allowed(digest("user:" + handle), 10);
+    assert.equal(await attempt("signin"), 429);
     await db.end(digest("one"));
     assert.equal(await call("one"), 401);
     await pg.exec(

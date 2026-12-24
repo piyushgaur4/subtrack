@@ -1,3 +1,4 @@
+import Password from "./Password";
 import React, { useEffect, useState } from "react";
 import { Layers, LockKeyhole } from "lucide-react";
 import { validItems } from "./validate.js";
@@ -114,15 +115,13 @@ export function Login({ App }) {
         </div>
         {status === "login" ? (
           <>
-            <h1>Your subscriptions</h1>
-            <p>
-              Sign in to see your renewal calendar and manage your subscriptions
-              across devices.
-            </p>
-            <a className="primary" href={login} target="_top">
-              <LockKeyhole />
-              Sign in with GitHub
-            </a>
+            <Password />
+            {import.meta.env.VITE_GITHUB_LOGIN === "true" && (
+              <a className="primary" href={login} target="_top">
+                <LockKeyhole />
+                Sign in with GitHub
+              </a>
+            )}
           </>
         ) : status === "import" ? (
           <>

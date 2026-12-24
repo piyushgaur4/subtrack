@@ -6,3 +6,4 @@ catalog.json
 .vercel/
 *.log
 .DS_Store
+.vercel

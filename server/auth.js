@@ -19,10 +19,14 @@ export function readCookie(req, name) {
     ?.slice(prefix.length);
 }
 export const session = (req) => digest(readCookie(req, "subtrack") || "");
+const originURL = () =>
+  process.env.APP_ORIGIN ||
+  (process.env.VERCEL_PROJECT_PRODUCTION_URL
+    ? "https://" + process.env.VERCEL_PROJECT_PRODUCTION_URL
+    : "");
 export function trusted(req) {
   return (
-    req.headers.origin === process.env.APP_ORIGIN &&
-    req.headers["x-subtrack"] === "1"
+    req.headers.origin === originURL() && req.headers["x-subtrack"] === "1"
   );
 }
 export function handler(fn) {
@@ -30,21 +34,16 @@ export function handler(fn) {
     res.setHeader("Cache-Control", "private, no-store");
     res.setHeader("Referrer-Policy", "no-referrer");
     try {
-      const origin = new URL(process.env.APP_ORIGIN);
+      const origin = new URL(originURL());
       if (
         origin.protocol !== "https:" ||
-        origin.origin !== process.env.APP_ORIGIN ||
+        origin.origin !== originURL() ||
         req.headers.host !== origin.host ||
-        !process.env.GITHUB_CLIENT_ID ||
-        !process.env.GITHUB_CLIENT_SECRET ||
         !process.env.DATABASE_URL
       )
-        return res
-          .status(503)
-          .json({
-            error:
-              "Configure the production origin, GitHub OAuth and database.",
-          });
+        return res.status(503).json({
+          error: "Configure the production origin and database.",
+        });
       return await fn(req, res, database(), origin.origin);
     } catch {
       return res

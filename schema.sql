@@ -19,3 +19,14 @@ CREATE TABLE IF NOT EXISTS subtrack_icons(
  PRIMARY KEY(account_id,name)
 );
 REVOKE ALL ON subtrack_icons FROM PUBLIC;
+CREATE TABLE IF NOT EXISTS subtrack_credentials(
+ handle text PRIMARY KEY,
+ salt text NOT NULL,
+ verifier text NOT NULL
+);
+CREATE TABLE IF NOT EXISTS subtrack_limits(
+ key_hash text PRIMARY KEY,
+ expires_at timestamptz NOT NULL,
+ n integer NOT NULL
+);
+REVOKE ALL ON subtrack_credentials,subtrack_limits FROM PUBLIC;

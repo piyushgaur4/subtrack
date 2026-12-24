@@ -1,5 +1,7 @@
 import { handler, random, digest, cookie } from "../server/auth.js";
 export default handler(async (req, res, db, origin) => {
+  if (!process.env.GITHUB_CLIENT_ID || !process.env.GITHUB_CLIENT_SECRET)
+    return res.status(404).end();
   if (req.method !== "GET") return res.status(405).end();
   const state = random(),
     verifier = random();
