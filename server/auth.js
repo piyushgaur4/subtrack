@@ -1,3 +1,4 @@
+import { blobDatabase } from "./blob.js";
 import { randomBytes, createHash } from "node:crypto";
 import { database } from "./db.js";
 export const random = () => randomBytes(32).toString("base64url");
@@ -39,12 +40,19 @@ export function handler(fn) {
         origin.protocol !== "https:" ||
         origin.origin !== originURL() ||
         req.headers.host !== origin.host ||
-        !process.env.DATABASE_URL
+        (!process.env.DATABASE_URL &&
+          !process.env.BLOB_READ_WRITE_TOKEN &&
+          !process.env.BLOB_STORE_ID)
       )
         return res.status(503).json({
           error: "Configure the production origin and database.",
         });
-      return await fn(req, res, database(), origin.origin);
+      return await fn(
+        req,
+        res,
+        process.env.DATABASE_URL ? database() : blobDatabase(),
+        origin.origin,
+      );
     } catch {
       return res
         .status(503)

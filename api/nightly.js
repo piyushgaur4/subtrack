@@ -7,7 +7,8 @@ export default async function nightly(req, res) {
     req.headers.authorization !== "Bearer " + process.env.CRON_SECRET
   )
     return res.status(403).end();
-  if (!process.env.OPENAI_API_KEY) return res.status(204).end();
+  if (!process.env.DATABASE_URL || !process.env.OPENAI_API_KEY)
+    return res.status(204).end();
   const sql = neon(process.env.DATABASE_URL);
   const jobs =
     await sql`SELECT i.account_id,i.name FROM subtrack_icons i JOIN subtrack_accounts a ON i.account_id=a.id WHERE i.image IS NULL AND i.attempts<3 AND EXISTS(SELECT 1 FROM jsonb_array_elements(a.items) item WHERE item->>'name'=i.name AND item->>'lookup'='true' AND item->>'icon' IS NULL) ORDER BY attempts LIMIT 5`;

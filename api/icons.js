@@ -6,6 +6,7 @@ export default handler(async (req, res, db) => {
   if (!account) return res.status(401).end();
   const names = req.body?.names;
   if (!Array.isArray(names) || names.length > 50) return res.status(400).end();
+  if (!process.env.DATABASE_URL) return res.json({});
   const sql = neon(process.env.DATABASE_URL);
   const available = (account.items || [])
     .filter((s) => s.lookup === true && !s.icon && names.includes(s.name))
