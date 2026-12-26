@@ -1,3 +1,4 @@
+import { Recovery } from "./Email";
 import Loans from "./Loans";
 import { sampleLoans } from "./loans";
 import { Landmark } from "lucide-react";
@@ -643,6 +644,7 @@ function App({ user, persist }) {
             <>
               <strong className="session">{user.email}</strong>
               {!user.demo && <SignOut />}
+              <Recovery user={user} />
               <h2>Appearance</h2>
               <ThemeControls full />
               <label className="motionOption">

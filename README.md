@@ -33,8 +33,25 @@ On Windows, activate the environment with `.venv\\Scripts\\Activate.ps1`. Run Fa
 1. Import the repository in Vercel as a Vite project. The build uses npm run build and emits dist. API requests route to api/index.py.
 2. Connect a **private** Vercel Blob store to production. The integration provides BLOB_READ_WRITE_TOKEN. Set SUBTRACK_BLOB_ID to the store identifier with or without the store_ prefix.
 3. Set APP_ORIGIN to the canonical HTTPS production origin without a trailing slash. Use this hostname to sign in. Keep server credentials in Vercel, outside the repository. Never share production storage with untrusted preview branches.
-4. Deploy and verify /api/health. An unsigned request to /api/account returns 401. Create an account with a unique username and a password of at least 12 characters. Email recovery is unavailable.
+4. Deploy and verify /api/health. An unsigned request to /api/account returns 401. Create an account with a unique username and a password of at least 12 characters. For email recovery, configure the sender below.
 5. Optional GitHub OAuth requires a GitHub OAuth App with the production origin as homepage and /api/callback on the same origin as callback. Set GITHUB_CLIENT_ID, GITHUB_CLIENT_SECRET and VITE_GITHUB_LOGIN=true, then redeploy. This is independent of GitHub deployment access.
+
+## Optional email OTP and password reset
+
+For a dedicated Zoho sender, enable MFA and generate an app-specific password. Verify the account supports authenticated SMTP for transactional email. Use the outgoing SSL server shown for the account in Zoho Mail. The server depends on the Zoho region and plan. For higher volumes use an authorized transactional SMTP provider with implicit TLS on port 465.
+
+In Vercel project settings add these production variables and redeploy. Keep secrets out of Git, chat and frontend variables.
+
+| Variable | Value |
+| --- | --- |
+| SMTP_HOST | Outgoing SSL hostname without port or protocol |
+| SMTP_USER | Full sender mailbox address |
+| SMTP_PASSWORD | App-specific SMTP password |
+| OTP_SECRET | Independent random secret generated with python -c "import secrets; print(secrets.token_urlsafe(48))" |
+
+Check /api/mail for enabled=true. This confirms configuration presence only. Sign in with your username and password, open Settings → Link recovery email and verify the code. Test sign-in and reset from another browser. Each email links to one local account and cannot be changed through the UI. GitHub users recover access through GitHub. Existing users without a verified address cannot reset by email.
+
+Codes are single-use, scoped to the action, expire after ten minutes and allow five guesses. A reset invalidates prior sessions. The service returns a generic response for unregistered addresses. Check server logs for delivery errors. Configure SPF and DKIM for a custom domain.
 
 ## Security and storage
 

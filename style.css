@@ -1214,3 +1214,12 @@ body .loanGrid .late {
     flex-wrap: wrap;
   }
 }
+.mailForm {
+  overflow-wrap: anywhere;
+  margin: 20px 0;
+}
+.mailForm button,
+.verifyEmail {
+  width: 100%;
+  margin: 14px 0;
+}

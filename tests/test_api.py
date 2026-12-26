@@ -137,3 +137,70 @@ def test_loans(fixture):
         == 200
     )
     assert a.get("/api/account").json()["loans"] == []
+
+
+def test_email_login_and_reset(fixture, monkeypatch):
+    a, b, _db = fixture
+    sent = []
+    monkeypatch.delenv("OTP_SECRET", raising=False)
+    assert not a.get("/api/mail").json()["enabled"]
+    for k in ("OTP_SECRET", "SMTP_USER", "SMTP_HOST", "SMTP_PASSWORD"):
+        monkeypatch.setenv(k, "x" * 40)
+    monkeypatch.setattr("backend.mail.send", lambda *args: sent.append(args))
+    address = "me@example.org"
+
+    def post(client, purpose, **fields):
+        return client.post(
+            "/api/mail", json={"purpose": purpose, "email": address, **fields}
+        ).status_code
+
+    assert auth(a).status_code == 204
+    assert post(b, "link", password="example test phrase") == 401
+    assert post(a, "link", password="incorrect password") == 401
+    assert post(a, "link", password="example test phrase") == 202
+    code = sent[-1][2]
+    assert post(a, "link", code=code) == 204
+    assert a.get("/api/account").json()["verifiedEmail"] == address
+    assert post(b, "login") == 202
+    code = sent[-1][2]
+    assert post(b, "login") == 429
+    assert post(b, "login", code=code) == 204
+    assert b.get("/api/account").json()["email"] == "@example"
+    assert post(b, "login", code=code) == 400
+    assert post(b, "reset") == 202
+    code = sent[-1][2]
+    assert post(b, "reset", code=code, password="my changed password") == 204
+    assert a.get("/api/account").status_code == 401
+    assert b.get("/api/account").status_code == 401
+    assert auth(a, "signin").status_code == 401
+    assert auth(b, "signin", secret="my changed password").status_code == 204
+    assert b.get("/api/account").json()["verifiedEmail"] == address
+    address = "unknown@example.org"
+    assert post(a, "login") == 202
+    assert len(sent) == 3
+
+
+def test_expiry_and_attempts(fixture, monkeypatch):
+    a, _b, _db = fixture
+    for k in ("OTP_SECRET", "SMTP_USER", "SMTP_HOST", "SMTP_PASSWORD"):
+        monkeypatch.setenv(k, "x" * 40)
+    sent = []
+    monkeypatch.setattr("backend.mail.send", lambda *args: sent.append(args))
+    assert auth(a).status_code == 204
+    body = {"email": "a@example.org", "purpose": "link"}
+
+    def post(**fields):
+        return a.post("/api/mail", json={**body, **fields}).status_code
+
+    assert post(password="example test phrase") == 202
+    code = sent[-1][2]
+    for _ in range(5):
+        assert post(code="111111" if code != "111111" else "222222") == 400
+    assert post(code=code) == 400
+    body["email"] = "b@example.org"
+    assert post(password="example test phrase") == 202
+    from api.index import now
+
+    later = now() + 601000
+    monkeypatch.setattr("api.index.now", lambda: later)
+    assert post(code=sent[-1][2]) == 400

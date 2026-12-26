@@ -11,10 +11,11 @@ from threading import BoundedSemaphore
 from urllib.parse import urlencode
 
 import httpx
-from fastapi import Depends, FastAPI, HTTPException, Request, Response
+from fastapi import BackgroundTasks, Depends, FastAPI, HTTPException, Request, Response
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse, RedirectResponse
 
+from backend import mail
 from backend.icons import lookup, nightly
 from backend.models import Credentials, IconNames, Update
 from backend.store import path, storage
@@ -54,13 +55,19 @@ def user_for(request, db):
     user, _ = db.read(session_key(secret))
     if not user or user["until"] <= now():
         raise HTTPException(401)
+    if user["id"].startswith("local:"):
+        entry, _ = db.read(path("credentials", user["login"]))
+        if not entry or entry.get("revision", 0) != user.get("revision", 0):
+            raise HTTPException(401)
+        user["verifiedEmail"] = entry.get("email")
     return user
 
 
-def begin(db, uid, login, response):
+def begin(db, uid, login, response, revision=0):
     token = secrets.token_urlsafe(32)
     if not db.save(
-        session_key(token), {"id": uid, "login": login, "until": now() + WEEK * 1000}
+        session_key(token),
+        {"id": uid, "login": login, "revision": revision, "until": now() + WEEK * 1000},
     ):
         raise HTTPException(503)
     response.set_cookie(
@@ -120,6 +127,23 @@ def throttle(db, key, limit):
         raise HTTPException(429)
 
 
+def derive(secret, salt):
+    if not workers.acquire(timeout=2):
+        raise HTTPException(429)
+    try:
+        return hashlib.scrypt(
+            secret.encode(),
+            salt=salt.encode(),
+            n=131072,
+            r=8,
+            p=1,
+            maxmem=192 * 1024 * 1024,
+            dklen=64,
+        ).hex()
+    finally:
+        workers.release()
+
+
 @app.post("/api/password")
 def password(request: Request, credentials: Credentials, db=storage_dependency):
     handle = credentials.handle
@@ -133,26 +157,85 @@ def password(request: Request, credentials: Credentials, db=storage_dependency):
     key = path("credentials", handle)
     entry, _ = db.read(key)
     salt = entry["salt"] if entry else secrets.token_urlsafe(32)
-    if not workers.acquire(timeout=2):
-        raise HTTPException(429)
-    try:
-        verifier = hashlib.scrypt(
-            credentials.secret.encode(),
-            salt=salt.encode(),
-            n=131072,
-            r=8,
-            p=1,
-            maxmem=192 * 1024 * 1024,
-            dklen=64,
-        ).hex()
-    finally:
-        workers.release()
+    verifier = derive(credentials.secret, salt)
     if credentials.action == "signup":
         if entry or not db.save(key, {"salt": salt, "verifier": verifier}):
             raise HTTPException(409)
     elif not entry or not hmac.compare_digest(verifier, entry["verifier"]):
         raise HTTPException(401)
-    return begin(db, "local:" + handle, handle, Response(status_code=204))
+    return begin(
+        db,
+        "local:" + handle,
+        handle,
+        Response(status_code=204),
+        (entry or {}).get("revision", 0),
+    )
+
+
+@app.get("/api/mail")
+def mail_status():
+    return {"enabled": mail.enabled()}
+
+
+@app.post("/api/mail")
+def email_action(
+    request: Request,
+    action: mail.EmailAction,
+    tasks: BackgroundTasks,
+    db=storage_dependency,
+):
+    if not mail.enabled():
+        raise HTTPException(503)
+    ip = (
+        request.headers.get("x-vercel-forwarded-for")
+        or request.headers.get("x-forwarded-for")
+        or "local"
+    )
+    throttle(db, "mail-ip:" + ip.split(",")[0].strip(), 30)
+    index = path("emails", action.email)
+    binding, _ = db.read(index)
+    if action.purpose == "link":
+        user = user_for(request, db)
+        handle = user["login"]
+        if not user["id"].startswith("local:") or user["verifiedEmail"]:
+            raise HTTPException(403)
+        if binding and binding["handle"] != handle:
+            raise HTTPException(409)
+    else:
+        handle = binding["handle"] if binding else None
+    key = path("credentials", handle or "!")
+    entry, etag = db.read(key)
+    revision = (entry or {}).get("revision", 0)
+    if action.purpose == "link":
+        if not entry or entry.get("email") or revision != user.get("revision", 0):
+            raise HTTPException(403)
+        if not action.code:
+            throttle(db, "user:" + handle, 10)
+            if not hmac.compare_digest(
+                derive(action.password, entry["salt"]), entry["verifier"]
+            ):
+                raise HTTPException(401)
+    elif not entry or entry.get("email") != action.email:
+        handle = None
+    if not action.code:
+        throttle(db, "mail-send:" + action.email, 5)
+    mail.challenge(db, action, handle, revision, now(), tasks)
+    if not action.code:
+        return Response(status_code=202)
+    if action.purpose == "login":
+        return begin(db, "local:" + handle, handle, Response(status_code=204), revision)
+    if action.purpose == "link":
+        if not binding and not db.save(index, {"handle": handle}):
+            raise HTTPException(409)
+        entry["email"] = action.email
+    else:
+        salt = secrets.token_urlsafe(32)
+        entry.update(
+            salt=salt, verifier=derive(action.password, salt), revision=revision + 1
+        )
+    if not db.save(key, entry, etag):
+        raise HTTPException(409)
+    return Response(status_code=204)
 
 
 @app.get("/api/account")
@@ -160,6 +243,9 @@ def account(request: Request, db=storage_dependency):
     user = user_for(request, db)
     row, _ = db.read(path("accounts", user["id"]))
     return {
+        "local": user["id"].startswith("local:"),
+        "verifiedEmail": user.get("verifiedEmail"),
+        "mailEnabled": mail.enabled(),
         "email": "@" + user["login"],
         "version": row["version"] if row else 1,
         "items": row["items"] if row else None,

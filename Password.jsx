@@ -1,9 +1,19 @@
+import Email from "./Email";
 import React, { useState } from "react";
 import { LockKeyhole } from "lucide-react";
 export default function Password() {
   const [signup, toggle] = useState(false),
     [busy, set] = useState(false),
     [error, warn] = useState("");
+  const [enabled, enable] = useState(false),
+    [purpose, choose] = useState("");
+  React.useEffect(() => {
+    fetch("/api/mail", { cache: "no-store" })
+      .then((r) => r.json())
+      .then((data) => enable(data.enabled === true))
+      .catch(() => {});
+  }, []);
+  if (purpose) return <Email purpose={purpose} back={() => choose("")} />;
   async function submit(e) {
     e.preventDefault();
     const form = new FormData(e.currentTarget);
@@ -87,7 +97,9 @@ export default function Password() {
             />
           </label>
           <small>
-            Keep your password safe. Email recovery isn’t available.
+            {enabled
+              ? "After signup, verify your email in Settings for OTP login and password recovery."
+              : "Keep your password safe. Email recovery isn’t available."}
           </small>
         </>
       )}
@@ -100,6 +112,21 @@ export default function Password() {
         <LockKeyhole />
         {busy ? "Please wait…" : signup ? "Create account" : "Sign in"}
       </button>
+      {enabled && !signup && (
+        <>
+          <button
+            type="button"
+            className="outline"
+            disabled={busy}
+            onClick={() => choose("login")}
+          >
+            Sign in with email OTP
+          </button>
+          <button type="button" disabled={busy} onClick={() => choose("reset")}>
+            Forgot password?
+          </button>
+        </>
+      )}
       <button
         type="button"
         disabled={busy}
