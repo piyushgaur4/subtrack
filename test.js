@@ -49,3 +49,18 @@ for (const [unit, interval, expected] of [
     expected,
   );
 }
+
+import { due, summary, sampleLoans } from "./loans.js";
+import { validLoans } from "./validate.js";
+const loans = sampleLoans(date("2026-12-26"));
+assert(validLoans(loans));
+assert(!validLoans([...loans, loans[0]]));
+assert(!validLoans([{ ...loans[0], payments: ["2026-02-31"] }]));
+assert(!validLoans([{ ...loans[0], months: 1 }]));
+assert.equal(due({ start: "2028-01-31" }, 1), "2028-02-29");
+assert.equal(due({ start: "2028-01-31" }, 2), "2028-03-31");
+assert.deepEqual(
+  summary([{ amount: 99.99, payments: ["imported"], months: 3 }]),
+  [99.99, 199.98, 99.99],
+);
+assert.deepEqual(summary([loans[3]]), [35988, 0, 0]);

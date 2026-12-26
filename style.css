@@ -1060,3 +1060,157 @@ html {
     padding: 6px;
   }
 }
+.loanTotals,
+.loanGrid {
+  display: grid;
+  gap: 20px;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+.loanTotals {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  background: linear-gradient(115deg, #064934, #087756);
+  color: white;
+  padding: 28px;
+  gap: 18px;
+  overflow-wrap: anywhere;
+}
+.loanTotals strong {
+  display: block;
+  font-size: clamp(20px, 2.4vw, 32px);
+  letter-spacing: -0.04em;
+  margin-top: 8px;
+}
+.loanNote {
+  font-size: 13px;
+  margin: 18px 0 24px;
+}
+.loanGrid section,
+.emptyLoan {
+  padding: 24px;
+}
+.loanGrid header:first-child {
+  margin-bottom: 26px;
+}
+.loanGrid h2 {
+  overflow-wrap: anywhere;
+  margin-top: 3px;
+}
+.loanGrid header > b {
+  flex: none;
+}
+.loanGrid i,
+.emptyLoan > svg {
+  display: grid;
+  place-items: center;
+  background: #e2f5ec;
+  color: #056945;
+  width: 44px;
+  height: 44px;
+  border-radius: 14px;
+  flex: none;
+}
+.loanGrid i svg {
+  width: 23px;
+  height: 23px;
+}
+.loanGrid progress {
+  display: block;
+  width: 100%;
+  appearance: none;
+  height: 8px;
+  border: 0;
+  border-radius: 5px;
+  overflow: hidden;
+  margin: 10px 0;
+  background: var(--line);
+}
+.loanGrid progress::-webkit-progress-bar {
+  background: var(--line);
+}
+.loanGrid progress::-webkit-progress-value {
+  background: #23b681;
+}
+.loanGrid progress::-moz-progress-bar {
+  background: #23b681;
+}
+.loanGrid p {
+  border-top: 1px solid var(--line);
+  padding-top: 16px;
+  font-size: 14px;
+  font-weight: 550;
+}
+body .loanGrid .late {
+  color: #c74c27;
+}
+[data-theme="dark"] body .loanGrid .late {
+  color: #ffa97e;
+}
+.ledger {
+  max-height: 44dvh;
+  overflow: auto;
+}
+.ledger header {
+  padding: 12px 0;
+  border-top: 1px solid var(--line);
+}
+.ledger header div {
+  display: grid;
+  gap: 4px;
+}
+.emptyLoan {
+  text-align: center;
+}
+.emptyLoan > svg,
+.emptyLoan button {
+  margin: 12px auto;
+  padding: 10px;
+}
+@media (min-width: 801px) {
+  .tabs {
+    margin-left: 2%;
+    gap: 0;
+  }
+  .tabs button {
+    padding: 10px;
+  }
+}
+@media (min-width: 801px) and (max-width: 935px) {
+  .tabs button svg {
+    display: none;
+  }
+}
+@media (max-width: 800px) {
+  .loanGrid {
+    grid-template-columns: 1fr;
+  }
+  .loanTotals {
+    grid-template-columns: 1fr 1fr;
+    padding: 20px;
+    font-size: 12px;
+  }
+  .loanTotals > div:first-child {
+    grid-column: span 2;
+  }
+  .loanTotals > div:first-child strong {
+    font-size: 30px;
+  }
+  .tabs {
+    gap: 0;
+  }
+  .tabs button {
+    padding: 7px 5px;
+    font-size: 12px;
+  }
+  .loanGrid section {
+    padding: 16px;
+  }
+  .loanGrid button {
+    padding: 10px;
+  }
+  .loanGrid h2 {
+    font-size: 18px;
+  }
+  .loanGrid header:first-child {
+    flex-wrap: wrap;
+  }
+}

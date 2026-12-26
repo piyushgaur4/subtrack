@@ -1,7 +1,9 @@
 import copy
+
 import pytest
 from fastapi.testclient import TestClient
-from api.index import app, storage, session_key, SESSION
+
+from api.index import SESSION, app, session_key, storage
 from backend.store import path
 
 ORIGIN = "https://example.org"
@@ -58,14 +60,14 @@ def test_private_data(fixture):
         and "Secure" in r.headers["set-cookie"]
     )
     assert auth(b, handle="another").status_code == 204
-    item = dict(
-        id="1",
-        account="Work",
-        price=299,
-        name="Vi",
-        cycle="Every 28 days",
-        start="2026-12-24",
-    )
+    item = {
+        "id": "1",
+        "account": "Work",
+        "price": 299,
+        "name": "Vi",
+        "cycle": "Every 28 days",
+        "start": "2026-12-24",
+    }
     body = {"items": [item], "version": 1}
     assert (
         a.put(
@@ -97,3 +99,41 @@ def test_validation(fixture):
     assert path("accounts", "abc").endswith(
         "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad.json"
     )
+
+
+def test_loans(fixture):
+    a, b, _ = fixture
+    auth(a)
+    auth(b, handle="another")
+    loan = {
+        "id": "abc",
+        "type": "Car",
+        "name": "Car",
+        "amount": 5000.25,
+        "start": "2025-01-31",
+        "months": 3,
+        "payments": ["imported", "2025-02-28"],
+    }
+    body = {"items": [], "loans": [loan], "version": 1}
+    for bad in [
+        {"months": 1},
+        {"payments": ["2025-02-30"]},
+        {"amount": 0},
+        {"amount": 1.111},
+    ]:
+        assert (
+            a.put("/api/account", json={**body, "loans": [{**loan, **bad}]}).status_code
+            == 400
+        )
+    assert a.put("/api/account", json=body).status_code == 200
+    assert a.put("/api/account", json=body).status_code == 409
+    assert b.get("/api/account").json()["loans"] == []
+    assert a.put("/api/account", json={"items": [], "version": 2}).status_code == 200
+    a.post("/api/logout")
+    assert auth(a, "signin").status_code == 204
+    assert a.get("/api/account").json()["loans"] == [loan]
+    assert (
+        a.put("/api/account", json={"items": [], "loans": [], "version": 3}).status_code
+        == 200
+    )
+    assert a.get("/api/account").json()["loans"] == []

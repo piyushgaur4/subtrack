@@ -90,3 +90,45 @@ export function validItems(items) {
   }
   return true;
 }
+
+export function validLoans(loans) {
+  const validDate = (d) =>
+    typeof d === "string" &&
+    /^\d{4}-\d\d-\d\d$/.test(d) &&
+    d >= "1900-01-01" &&
+    d <= "2100-12-31" &&
+    Number.isFinite(Date.parse(d)) &&
+    new Date(d).toISOString().startsWith(d);
+  return (
+    Array.isArray(loans) &&
+    loans.length <= 100 &&
+    loans.every(
+      (l) =>
+        l &&
+        Object.keys(l).sort().join(",") ===
+          "amount,id,months,name,payments,start,type" &&
+        typeof l.id === "string" &&
+        /^[a-zA-Z0-9_-]{1,64}$/.test(l.id) &&
+        typeof l.name === "string" &&
+        l.name.trim() === l.name &&
+        l.name.length > 0 &&
+        l.name.length <= 40 &&
+        !/[\x00-\x1f]/.test(l.name) &&
+        ["Home", "Car", "Personal", "Mobile", "Education", "Other"].includes(
+          l.type,
+        ) &&
+        Number.isFinite(l.amount) &&
+        l.amount >= 0.01 &&
+        l.amount <= 999999999 &&
+        Math.round(l.amount * 100) / 100 === l.amount &&
+        Number.isInteger(l.months) &&
+        l.months >= 1 &&
+        l.months <= 600 &&
+        validDate(l.start) &&
+        Array.isArray(l.payments) &&
+        l.payments.length <= l.months &&
+        l.payments.every((p) => p === "imported" || validDate(p)),
+    ) &&
+    new Set(loans.map((l) => l.id)).size === loans.length
+  );
+}

@@ -1,6 +1,7 @@
+import re
 from datetime import date
 from typing import Literal
-import re
+
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 
@@ -42,9 +43,10 @@ class Entry(Model):
 
     @model_validator(mode="after")
     def validate_fields(self):
-        if self.cycle == "Custom" or self.interval is not None or self.unit is not None:
-            if not self.interval or not self.unit:
-                raise ValueError("Missing frequency")
+        if (
+            self.cycle == "Custom" or self.interval is not None or self.unit is not None
+        ) and (not self.interval or not self.unit):
+            raise ValueError("Missing frequency")
         if self.icon is not None:
             if self.icon.lower().startswith("data:"):
                 if not re.fullmatch(
@@ -60,12 +62,38 @@ class Entry(Model):
         return self
 
 
+class Loan(Model):
+    id: str = Field(pattern=r"^[a-zA-Z0-9_-]{1,64}$")
+    name: str = Field(min_length=1, max_length=40)
+    type: Literal["Home", "Car", "Personal", "Mobile", "Education", "Other"]
+    start: str = Field(pattern=r"^\d{4}-\d\d-\d\d$")
+    amount: float = Field(ge=0.01, le=999999999, allow_inf_nan=False)
+    months: int = Field(ge=1, le=600)
+    payments: list[str] = Field(max_length=600)
+
+    @model_validator(mode="after")
+    def validate_loan(self):
+        Entry.text(self.name)
+        Entry.calendar_date(self.start)
+        if len(self.payments) > self.months or round(self.amount, 2) != self.amount:
+            raise ValueError("Invalid term or amount")
+        for payment in self.payments:
+            if payment != "imported":
+                if not re.fullmatch(r"\d{4}-\d\d-\d\d", payment):
+                    raise ValueError("Invalid payment")
+                Entry.calendar_date(payment)
+        return self
+
+
 class Update(Model):
+    loans: list[Loan] | None = Field(default=None, max_length=100)
     version: int = Field(ge=1)
     items: list[Entry] = Field(max_length=500)
 
     @model_validator(mode="after")
     def unique(self):
+        if self.loans and len({loan.id for loan in self.loans}) != len(self.loans):
+            raise ValueError("Duplicate loan")
         if len({item.id for item in self.items}) != len(self.items):
             raise ValueError("Duplicate entry")
         return self

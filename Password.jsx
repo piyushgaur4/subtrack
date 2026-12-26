@@ -23,7 +23,7 @@ export default function Password() {
         }),
       });
       if (response.ok) {
-        location.replace("/");
+        location.reload();
         return;
       }
       warn(
@@ -44,8 +44,8 @@ export default function Password() {
       <h1>{signup ? "Create an account" : "Welcome back"}</h1>
       <p>
         {signup
-          ? "Track subscriptions and recharges across your devices."
-          : "Sign in to view your renewal calendar."}
+          ? "Track subscriptions, recharges and EMIs across your devices."
+          : "Sign in to track renewals and EMI payments."}
       </p>
       <label>
         Username

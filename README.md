@@ -4,6 +4,10 @@
 
 Manage recurring subscriptions and mobile recharges across account labels. The calendar supports monthly, annual, 28-day and custom intervals, an INR forecast, image uploads, 3,400+ brand icons and optional Three.js motion. Export a calendar snapshot with optional reminders and a privacy mode for work calendars.
 
+## EMI tracker
+
+Sign in and open EMIs, or [try sample loans](https://subtrack-seven-hazel.vercel.app/?demo=1&tab=emi). Add a fixed monthly EMI, first due date, term and number already paid. Imported payments have no assumed transaction date. Mark the next payment manually and use History to review or undo the latest payment. The amount left includes interest. The tracker does not contact banks, move money or export loan details to subscription calendars.
+
 ## Architecture
 
 React and Vite serve the interface. Python FastAPI handles registration, sessions, subscription data and optional AI icon discovery. Vercel Blob holds private per-user records with conditional writes. The earlier Node and PostgreSQL implementation remains in Git history at 0444066.

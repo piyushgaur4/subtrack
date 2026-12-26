@@ -2,7 +2,7 @@ import { ThemeControls } from "./Appearance";
 import Password from "./Password";
 import React, { useEffect, useState } from "react";
 import { Layers, LockKeyhole } from "lucide-react";
-import { validItems } from "./validate.js";
+import { validItems, validLoans } from "./validate.js";
 const oldKey = "subtrack-v1";
 const login = "/api/login";
 export function SignOut() {
@@ -50,6 +50,7 @@ export function Login({ App }) {
         if (
           !data.email ||
           !data.version ||
+          !validLoans(data.loans ?? []) ||
           !(data.items === null || validItems(data.items))
         )
           throw Error();
@@ -80,7 +81,9 @@ export function Login({ App }) {
       window.removeEventListener("pageshow", restore);
     };
   }, []);
-  async function save(items) {
+  async function save(items, loans = user.loans ?? []) {
+    if (!validLoans(loans))
+      throw Error("Check the loan amount, dates and term.");
     if (!validItems(items))
       throw Error(
         "Check amounts, dates and image sizes. Limit is 500 entries or 2 MB.",
@@ -88,7 +91,7 @@ export function Login({ App }) {
     const res = await fetch("/api/account", {
       method: "PUT",
       headers: { "Content-Type": "application/json", "X-SubTrack": "1" },
-      body: JSON.stringify({ items, version: user.version }),
+      body: JSON.stringify({ items, loans, version: user.version }),
     });
     if (res.status === 401) {
       assign(null);
@@ -102,7 +105,7 @@ export function Login({ App }) {
     if (!res.ok) throw Error("Could not save your changes. Please retry.");
     const { version } = await res.json();
     if (!version) throw Error("Could not confirm save. Reload to check.");
-    assign({ ...user, version, items });
+    assign({ ...user, version, items, loans });
   }
   if (user && status === "ready") return <App user={user} persist={save} />;
   return (

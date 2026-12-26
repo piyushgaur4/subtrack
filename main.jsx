@@ -1,3 +1,6 @@
+import Loans from "./Loans";
+import { sampleLoans } from "./loans";
+import { Landmark } from "lucide-react";
 import { Appearance, ThemeControls } from "./Appearance";
 import { Login, SignOut } from "./Login";
 import Coins from "./Coins";
@@ -37,7 +40,7 @@ const today = date(iso(new Date())),
   key = "subtrack-v1";
 const total = (rows) => rows.reduce((sum, r) => sum + r.price, 0);
 const empty = [];
-const tabs = ["Calendar", "Subscriptions", "Insights"];
+const tabs = ["Calendar", "Subscriptions", "Insights", "EMIs"];
 function Modal({ title, close, children }) {
   return (
     <dialog
@@ -77,12 +80,12 @@ function App({ user, persist }) {
   const items = user.items ?? [];
   const [error, warn] = state(""),
     [saving, busy] = state(false);
-  async function commit(next) {
+  async function commit(next, loans = user.loans ?? []) {
     if (saving) return false;
     busy(true);
     warn("");
     try {
-      await persist(next);
+      await persist(next, loans);
       return true;
     } catch (e) {
       warn(
@@ -95,7 +98,9 @@ function App({ user, persist }) {
       busy(false);
     }
   }
-  const [tab, go] = state(0),
+  const [tab, go] = state(
+      new URLSearchParams(location.search).get("tab") === "emi" ? 3 : 0,
+    ),
     [m, view] = state(month(today)),
     [account, filter] = state(""),
     [modal, show] = state(""),
@@ -234,12 +239,19 @@ function App({ user, persist }) {
           </b>
           <div className="tabs">
             {tabs.map((t, i) => {
-              let Icon = [CalendarDays, Layers, ChartNoAxesColumn][i];
+              let Icon = [CalendarDays, Layers, ChartNoAxesColumn, Landmark][i];
               return (
                 <button
                   key={t}
                   className={tab === i ? "active" : ""}
-                  onClick={() => go(i)}
+                  onClick={() => {
+                    go(i);
+                    const u = new URL(location.href);
+                    if (i === 3) u.searchParams.set("tab", "emi");
+                    else u.searchParams.delete("tab");
+                    if (location.protocol !== "file:")
+                      history.replaceState(null, "", u);
+                  }}
                 >
                   <Icon />
                   {t}
@@ -247,20 +259,24 @@ function App({ user, persist }) {
               );
             })}
           </div>
-          <div className="account">
-            <Users />
-            <select
-              aria-label="Filter by account"
-              value={account}
-              onChange={(e) => filter(e.target.value)}
-            >
-              <option value="">All accounts</option>
-              {accounts.map((a) => (
-                <option key={a}>{a}</option>
-              ))}
-            </select>
-            <ChevronDown />
-          </div>
+          {tab === 3 ? (
+            <div style={{ marginLeft: "auto" }} />
+          ) : (
+            <div className="account">
+              <Users />
+              <select
+                aria-label="Filter by account"
+                value={account}
+                onChange={(e) => filter(e.target.value)}
+              >
+                <option value="">All accounts</option>
+                {accounts.map((a) => (
+                  <option key={a}>{a}</option>
+                ))}
+              </select>
+              <ChevronDown />
+            </div>
+          )}
           {!user.demo && (
             <div className="navTheme">
               <ThemeControls />
@@ -278,184 +294,205 @@ function App({ user, persist }) {
             <strong>Demo</strong>
             <span>Sample data</span>
             <ThemeControls />
-            {location.protocol !== "file:" && <a href="/">Sign in</a>}
+            {location.protocol !== "file:" && (
+              <a href={tab === 3 ? "/?tab=emi" : "/"}>Sign in</a>
+            )}
           </aside>
         )}
-        <header className="top">
-          <h1>
-            {
-              ["Subscription calendar", "Subscriptions", "Spending insights"][
-                tab
-              ]
-            }
-          </h1>
-          <div>
-            <button className="outline" onClick={() => show("export")}>
-              <Download />
-              Export calendar
-            </button>
-            <button className="primary" onClick={() => open()}>
-              <Plus />
-              Add subscription
-            </button>
-          </div>
-        </header>
-        {tab === 0 ? (
-          <div className="layout">
-            <section className="book">
-              <div className="hero">
-                <svg
-                  className="wave"
-                  viewBox="0 0 500 135"
-                  preserveAspectRatio="none"
-                  aria-hidden="true"
-                >
-                  {Array.from({ length: 34 }, (_, i) => (
-                    <path
-                      key={i}
-                      d={
-                        "M0 " +
-                        (148 - i * 1.6) +
-                        " C155 " +
-                        (158 - i * 5) +
-                        " 192 " +
-                        (-100 + i * 6) +
-                        " 330 " +
-                        (55 + i * 2.6) +
-                        " S496 " +
-                        (12 - i * 5) +
-                        " 555 " +
-                        (12 + i * 4)
-                      }
-                      fill="none"
-                      stroke="#53ac88"
-                      opacity=".48"
-                      strokeWidth=".85"
-                    />
-                  ))}
-                </svg>
-                <Coins period={iso(m)} enabled={motion} />
-                <div>
-                  Due in {fmt(m, { month: "long" })}
-                  <h1>{money(total(current))}</h1>
-                </div>
-                <span>
-                  {current.length} renewal{current.length === 1 ? "" : "s"}
-                </span>
+        {tab === 3 ? (
+          <Loans
+            loans={user.loans ?? []}
+            saving={saving}
+            error={error}
+            Modal={Modal}
+            save={(next) => commit(items, next)}
+          />
+        ) : (
+          <>
+            {" "}
+            <header className="top">
+              <h1>
+                {
+                  [
+                    "Subscription calendar",
+                    "Subscriptions",
+                    "Spending insights",
+                  ][tab]
+                }
+              </h1>
+              <div>
+                <button className="outline" onClick={() => show("export")}>
+                  <Download />
+                  Export calendar
+                </button>
+                <button className="primary" onClick={() => open()}>
+                  <Plus />
+                  Add subscription
+                </button>
               </div>
-              <header className="month">
-                <h2>{fmt(m, { month: "long", year: "numeric" })}</h2>
-                <div>
-                  <button
-                    className="outline"
-                    onClick={() => view(month(today))}
-                  >
-                    Today
-                  </button>
-                  <button
-                    aria-label="Previous month"
-                    onClick={() => view(month(m, -1))}
-                  >
-                    <ChevronLeft />
-                  </button>
-                  <button
-                    aria-label="Next month"
-                    onClick={() => view(month(m, 1))}
-                  >
-                    <ChevronRight />
-                  </button>
-                </div>
-              </header>
-              <div className="grid" key={iso(m)}>
-                {"Mon Tue Wed Thu Fri Sat Sun".split(" ").map((d) => (
-                  <small key={d}>{d}</small>
-                ))}
-                {Array.from({ length: count }, (_, i) => {
-                  const d = offset(first, i),
-                    rows = current.filter((r) => iso(r.d) === iso(d)),
-                    off = d.getMonth() !== m.getMonth();
-                  return (
-                    <button
-                      key={i}
-                      className={
-                        off ? "off" : iso(d) === iso(today) ? "today" : ""
-                      }
-                      aria-label={
-                        iso(d) + " " + rows.map((r) => r.name).join(", ")
-                      }
-                      onClick={() => {
-                        if (off) view(month(d));
-                        else if (!rows.length) open(null, d);
-                        else if (rows.length === 1) open(rows[0]);
-                        else {
-                          pick(d);
-                          show("day");
-                        }
-                      }}
+            </header>
+            {tab === 0 ? (
+              <div className="layout">
+                <section className="book">
+                  <div className="hero">
+                    <svg
+                      className="wave"
+                      viewBox="0 0 500 135"
+                      preserveAspectRatio="none"
+                      aria-hidden="true"
                     >
-                      <span>{d.getDate()}</span>
-                      <div>
-                        {rows.slice(0, 2).map((r) => (
-                          <Logo
-                            key={r.id}
-                            name={r.name}
-                            icon={r.icon || matches[r.name]}
-                          />
-                        ))}
-                        {rows.length > 2 && <small>+{rows.length - 2}</small>}
-                      </div>
+                      {Array.from({ length: 34 }, (_, i) => (
+                        <path
+                          key={i}
+                          d={
+                            "M0 " +
+                            (148 - i * 1.6) +
+                            " C155 " +
+                            (158 - i * 5) +
+                            " 192 " +
+                            (-100 + i * 6) +
+                            " 330 " +
+                            (55 + i * 2.6) +
+                            " S496 " +
+                            (12 - i * 5) +
+                            " 555 " +
+                            (12 + i * 4)
+                          }
+                          fill="none"
+                          stroke="#53ac88"
+                          opacity=".48"
+                          strokeWidth=".85"
+                        />
+                      ))}
+                    </svg>
+                    <Coins period={iso(m)} enabled={motion} />
+                    <div>
+                      Due in {fmt(m, { month: "long" })}
+                      <h1>{money(total(current))}</h1>
+                    </div>
+                    <span>
+                      {current.length} renewal{current.length === 1 ? "" : "s"}
+                    </span>
+                  </div>
+                  <header className="month">
+                    <h2>{fmt(m, { month: "long", year: "numeric" })}</h2>
+                    <div>
+                      <button
+                        className="outline"
+                        onClick={() => view(month(today))}
+                      >
+                        Today
+                      </button>
+                      <button
+                        aria-label="Previous month"
+                        onClick={() => view(month(m, -1))}
+                      >
+                        <ChevronLeft />
+                      </button>
+                      <button
+                        aria-label="Next month"
+                        onClick={() => view(month(m, 1))}
+                      >
+                        <ChevronRight />
+                      </button>
+                    </div>
+                  </header>
+                  <div className="grid" key={iso(m)}>
+                    {"Mon Tue Wed Thu Fri Sat Sun".split(" ").map((d) => (
+                      <small key={d}>{d}</small>
+                    ))}
+                    {Array.from({ length: count }, (_, i) => {
+                      const d = offset(first, i),
+                        rows = current.filter((r) => iso(r.d) === iso(d)),
+                        off = d.getMonth() !== m.getMonth();
+                      return (
+                        <button
+                          key={i}
+                          className={
+                            off ? "off" : iso(d) === iso(today) ? "today" : ""
+                          }
+                          aria-label={
+                            iso(d) + " " + rows.map((r) => r.name).join(", ")
+                          }
+                          onClick={() => {
+                            if (off) view(month(d));
+                            else if (!rows.length) open(null, d);
+                            else if (rows.length === 1) open(rows[0]);
+                            else {
+                              pick(d);
+                              show("day");
+                            }
+                          }}
+                        >
+                          <span>{d.getDate()}</span>
+                          <div>
+                            {rows.slice(0, 2).map((r) => (
+                              <Logo
+                                key={r.id}
+                                name={r.name}
+                                icon={r.icon || matches[r.name]}
+                              />
+                            ))}
+                            {rows.length > 2 && (
+                              <small>+{rows.length - 2}</small>
+                            )}
+                          </div>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </section>
+                <section className="agenda">
+                  <header>
+                    <div>
+                      <h2>Upcoming</h2>
+                      <small>Next 30 days</small>
+                    </div>
+                    <button className="outline" onClick={() => order(!sort)}>
+                      <ArrowDownWideNarrow />
+                      {sort ? "By amount" : "By date"}
                     </button>
+                  </header>
+                  {list(
+                    sort ? [...next].sort((a, b) => b.price - a.price) : next,
+                  )}
+                  <header className="sum">
+                    <strong>Total due</strong>
+                    <b>{money(total(next))}</b>
+                  </header>
+                </section>
+              </div>
+            ) : tab === 1 ? (
+              <section className="panel">
+                <h2>All subscriptions ({filtered.length})</h2>
+                {list(renewals, true)}
+              </section>
+            ) : (
+              <section className="panel">
+                <h2>Next 12 months</h2>
+                <h1>{money(total(future))}</h1>
+                <p>Projected renewals by account</p>
+                {accounts.map((a) => {
+                  const cost = total(future.filter((r) => r.account === a));
+                  return (
+                    cost > 0 && (
+                      <div key={a}>
+                        <header>
+                          <strong>{a}</strong>
+                          {money(cost)}
+                        </header>
+                        <progress value={cost} max={total(future)} />
+                      </div>
+                    )
                   );
                 })}
-              </div>
-            </section>
-            <section className="agenda">
-              <header>
-                <div>
-                  <h2>Upcoming</h2>
-                  <small>Next 30 days</small>
-                </div>
-                <button className="outline" onClick={() => order(!sort)}>
-                  <ArrowDownWideNarrow />
-                  {sort ? "By amount" : "By date"}
-                </button>
-              </header>
-              {list(sort ? [...next].sort((a, b) => b.price - a.price) : next)}
-              <header className="sum">
-                <strong>Total due</strong>
-                <b>{money(total(next))}</b>
-              </header>
-            </section>
-          </div>
-        ) : tab === 1 ? (
-          <section className="panel">
-            <h2>All subscriptions ({filtered.length})</h2>
-            {list(renewals, true)}
-          </section>
-        ) : (
-          <section className="panel">
-            <h2>Next 12 months</h2>
-            <h1>{money(total(future))}</h1>
-            <p>Projected renewals by account</p>
-            {accounts.map((a) => {
-              const cost = total(future.filter((r) => r.account === a));
-              return (
-                cost > 0 && (
-                  <div key={a}>
-                    <header>
-                      <strong>{a}</strong>
-                      {money(cost)}
-                    </header>
-                    <progress value={cost} max={total(future)} />
-                  </div>
-                )
-              );
-            })}
-            {!future.length && <p>No payments due.</p>}
-          </section>
+                {!future.length && <p>No payments due.</p>}
+              </section>
+            )}
+          </>
         )}
         <footer>
-          {items.some((i) => i.id.startsWith("demo")) && (
+          {tab !== 3 && items.some((i) => i.id.startsWith("demo")) && (
             <button onClick={() => show("clear")}>Remove sample data</button>
           )}
           <span>
@@ -620,7 +657,7 @@ function App({ user, persist }) {
               <p>
                 {user.demo
                   ? "Demo changes disappear when you reload."
-                  : "Subscriptions and uploaded icons are saved to your account."}
+                  : "Subscriptions, loans, payments and uploaded icons are saved to your account."}
                 Account labels group services without connecting to your inbox.
               </p>
               {items.some((i) => i.id.startsWith("demo")) && (
@@ -713,11 +750,15 @@ function App({ user, persist }) {
   );
 }
 function Demo() {
+  const [loans, setLoans] = state(() => sampleLoans(today));
   const [rows, saveRows] = state(() => samples(today));
   return (
     <App
-      user={{ demo: true, email: "Demo workspace", items: rows }}
-      persist={async (next) => saveRows(next)}
+      user={{ demo: true, email: "Demo workspace", items: rows, loans }}
+      persist={async (next, ls) => {
+        saveRows(next);
+        setLoans(ls);
+      }}
     />
   );
 }

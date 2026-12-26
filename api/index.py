@@ -3,19 +3,23 @@
 import base64
 import hashlib
 import hmac
+import json
 import os
 import secrets
 import time
 from threading import BoundedSemaphore
 from urllib.parse import urlencode
+
 import httpx
-from fastapi import FastAPI, Request, Depends, HTTPException, Response
+from fastapi import Depends, FastAPI, HTTPException, Request, Response
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse, RedirectResponse
-from backend.models import Credentials, Update, IconNames
-from backend.store import path, storage
-from backend.icons import lookup, nightly
 
+from backend.icons import lookup, nightly
+from backend.models import Credentials, IconNames, Update
+from backend.store import path, storage
+
+storage_dependency = Depends(storage)
 app = FastAPI(title="SubTrack", docs_url=None, redoc_url=None, openapi_url=None)
 SESSION = "__Host-subtrack"
 OAUTH = "__Host-oauth"
@@ -89,7 +93,7 @@ async def protect(request: Request, call_next):
             return Response(status_code=413)
     try:
         result = await call_next(request)
-    except Exception as exc:
+    except Exception as exc:  # noqa: BLE001 - sanitize unexpected storage failures
         print(
             "API failure",
             type(exc).__name__,
@@ -117,7 +121,7 @@ def throttle(db, key, limit):
 
 
 @app.post("/api/password")
-def password(request: Request, credentials: Credentials, db=Depends(storage)):
+def password(request: Request, credentials: Credentials, db=storage_dependency):
     handle = credentials.handle
     ip = (
         request.headers.get("x-vercel-forwarded-for")
@@ -152,26 +156,31 @@ def password(request: Request, credentials: Credentials, db=Depends(storage)):
 
 
 @app.get("/api/account")
-def account(request: Request, db=Depends(storage)):
+def account(request: Request, db=storage_dependency):
     user = user_for(request, db)
     row, _ = db.read(path("accounts", user["id"]))
     return {
         "email": "@" + user["login"],
         "version": row["version"] if row else 1,
         "items": row["items"] if row else None,
+        "loans": (row or {}).get("loans", []),
     }
 
 
 @app.put("/api/account")
-def save(request: Request, update: Update, db=Depends(storage)):
+def save(request: Request, update: Update, db=storage_dependency):
     user = user_for(request, db)
     key = path("accounts", user["id"])
     row, etag = db.read(key)
     if (row["version"] if row else 1) != update.version:
         raise HTTPException(409)
-    if len(update.model_dump_json(exclude_none=True).encode()) > 2000000:
-        raise HTTPException(413)
     data = update.model_dump(exclude_none=True)
+    data.setdefault("loans", (row or {}).get("loans", []))
+    if (
+        len(json.dumps(data, ensure_ascii=False, separators=(",", ":")).encode())
+        > 2000000
+    ):
+        raise HTTPException(413)
     data["version"] += 1
     if not db.save(key, data, etag):
         raise HTTPException(409)
@@ -179,7 +188,7 @@ def save(request: Request, update: Update, db=Depends(storage)):
 
 
 @app.post("/api/logout")
-def logout(request: Request, db=Depends(storage)):
+def logout(request: Request, db=storage_dependency):
     if token := request.cookies.get(SESSION):
         db.delete(session_key(token))
     response = Response(status_code=204)
@@ -222,7 +231,7 @@ def login():
 
 
 @app.get("/api/callback")
-def callback(request: Request, code: str, state: str, db=Depends(storage)):
+def callback(request: Request, code: str, state: str, db=storage_dependency):
     expected, _, verifier = request.cookies.get(OAUTH, "").partition(".")
     if not verifier or not state.isascii() or not hmac.compare_digest(expected, state):
         raise HTTPException(400)
@@ -260,12 +269,12 @@ def callback(request: Request, code: str, state: str, db=Depends(storage)):
 
 
 @app.post("/api/icons")
-def icons(request: Request, data: IconNames, db=Depends(storage)):
+def icons(request: Request, data: IconNames, db=storage_dependency):
     return lookup(db, user_for(request, db)["id"], data.names)
 
 
 @app.get("/api/nightly")
-def scheduled(request: Request, db=Depends(storage)):
+def scheduled(request: Request, db=storage_dependency):
     key = os.getenv("CRON_SECRET")
     if not key or not hmac.compare_digest(
         request.headers.get("authorization", ""), "Bearer " + key
