@@ -101,3 +101,9 @@ The public login and reset endpoints give neutral responses to avoid exposing ac
 Use Resend OTP after 60 seconds. Each accepted request replaces the active challenge for that address and purpose. Up to five send requests per address are allowed in a 15-minute window, including premature retries. Login and reset require a previously verified address. Linking requires a signed-in account and current password. A temporary resend token allows a retry without retaining the password in the form.
 
 Private Vercel Blob stores JSON objects under accounts (subscriptions and loans), credentials (legacy password records), emails (new email accounts with a salted verifier if a password is set, or a reference to a legacy account), sessions, otp and limits. The six-digit code travels through SMTP. The stored challenge contains an HMAC-SHA256 verifier, nonce, account revision, handle, timestamp and attempt counter. Verification enforces the ten-minute expiry and five-guess limit. Expiry is logical. Old objects can remain until replaced or removed.
+
+## Admin overview
+
+Set the server-only ADMIN_EMAIL to one verified local address and redeploy. With no value, admin access is disabled. Open Settings → Admin overview or /#admin. The API checks the authenticated account on each request and returns only aggregate counts.
+
+Registration totals count local email accounts and legacy usernames including test users. Legacy email links are not separate accounts. Activity counts include accounts with saved subscriptions or loans. Seven-day counts use registration and save timestamps recorded since the dashboard release. The report reads private records on demand and is designed for small deployments.

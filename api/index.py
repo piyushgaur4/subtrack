@@ -16,7 +16,7 @@ from fastapi import BackgroundTasks, Depends, FastAPI, HTTPException, Request, R
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse, RedirectResponse
 
-from backend import mail
+from backend import analytics, mail
 from backend.icons import lookup, nightly
 from backend.models import Credentials, IconNames, Update
 from backend.store import path, storage
@@ -243,6 +243,7 @@ def register(db, action, tasks, ref):
         "email": address,
         "name": action.name,
         "verified": verified,
+        "registeredAt": now(),
     }
     if verified:
         mail.challenge(db, action, address, 0, now(), tasks, ref)
@@ -344,11 +345,20 @@ def email_action(
     return Response(status_code=204)
 
 
+@app.get("/api/admin/overview")
+def admin_overview(request: Request, db=storage_dependency):
+    user = user_for(request, db)
+    if not analytics.allowed(user):
+        raise HTTPException(403)
+    return analytics.overview(db, now())
+
+
 @app.get("/api/account")
 def account(request: Request, db=storage_dependency):
     user = user_for(request, db)
     row, _ = db.read(path("accounts", user["id"]))
     return {
+        "isAdmin": analytics.allowed(user),
         "accountKey": digest("account:" + user["id"]),
         "local": user["id"].startswith("local:"),
         "verifiedEmail": user.get("verifiedEmail"),
@@ -380,6 +390,7 @@ def save(request: Request, update: Update, db=storage_dependency):
         > 2000000
     ):
         raise HTTPException(413)
+    data["lastSavedAt"] = now()
     data["version"] += 1
     if not db.save(key, data, etag):
         request.state.reason = getattr(db, "conflict", "storage")

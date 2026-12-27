@@ -1491,3 +1491,39 @@ p.how {
     max-width: 110px;
   }
 }
+dialog:has(.adminStats) {
+  width: min(510px, 95%);
+}
+.adminStats {
+  display: grid;
+  gap: 12px;
+  margin-top: 16px;
+}
+.adminStats .adminHero {
+  background: linear-gradient(120deg, #084736, #087756);
+  color: white;
+  padding: 19px;
+  border: none;
+}
+.adminStats .adminHero small {
+  color: white;
+}
+.adminStats .adminHero h1 {
+  font-size: 36px;
+  margin: 6px 0;
+}
+.adminStats h2 {
+  font-size: 17px;
+  margin-top: 8px;
+}
+.adminStats progress {
+  width: 100%;
+  accent-color: #168661;
+  height: 9px;
+}
+.adminStats .figures b {
+  font-size: 21px;
+}
+.adminStats p {
+  margin: 0;
+}

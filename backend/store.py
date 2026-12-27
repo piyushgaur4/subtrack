@@ -63,6 +63,23 @@ class BlobStore:
         r = self.client.post(API + "/delete", json={"urls": [name]})
         r.raise_for_status()
 
+    def keys(self, namespace):
+        params = {"prefix": namespace + "/", "limit": 1000}
+        while True:
+            res = self.client.get(API + "/", params=params)
+            res.raise_for_status()
+            data = res.json()
+            for item in data["blobs"]:
+                key = item["pathname"]
+                if re.fullmatch(re.escape(namespace) + "/[a-f0-9]{64}\\.json", key):
+                    yield key
+            if not data.get("hasMore"):
+                return
+            cursor = data.get("cursor")
+            if not cursor or cursor == params.get("cursor"):
+                raise RuntimeError("Invalid storage cursor")
+            params["cursor"] = cursor
+
     def pending(self):
         r = self.client.get(API + "/", params={"prefix": "pending/", "limit": 20})
         r.raise_for_status()

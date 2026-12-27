@@ -550,3 +550,95 @@ def test_blob_uses_strong_etag_for_conditional_writes(monkeypatch):
         db.client = client
         data, etag = db.read("accounts/test.json")
         assert db.save("accounts/test.json", data, etag)
+
+
+def test_admin_access_and_counts(fixture, monkeypatch, outbox):
+    a, b, db = fixture
+    db.keys = lambda namespace: [k for k in db.rows if k.startswith(namespace + "/")]
+    url = "/api/admin/overview"
+    assert b.get(url).status_code == 401
+    address = "owner@example.org"
+    monkeypatch.setenv("ADMIN_EMAIL", address)
+    assert auth(b).status_code == 204
+    assert b.get(url).status_code == 403
+    assert not b.get("/api/account").json()["isAdmin"]
+    db.save(path("emails", "old@example.org"), {"handle": "example"})
+    body = {"name": "Owner", "purpose": "signup", "email": address}
+    assert a.post("/api/mail", json=body).status_code == 202
+    code = outbox[0].get_content().splitlines()[2]
+    assert a.post("/api/mail", json={**body, "code": code}).status_code == 201
+    assert a.get("/api/account").json()["isAdmin"]
+    loan = {
+        "id": "x",
+        "type": "Car",
+        "amount": 100,
+        "name": "Car",
+        "months": 12,
+        "start": "2025-04-01",
+        "payments": [],
+    }
+    assert (
+        b.put(
+            "/api/account", json={"version": 1, "items": [], "loans": [loan]}
+        ).status_code
+        == 200
+    )
+    res = a.get(url)
+    assert (
+        res.status_code == 200 and res.headers["cache-control"] == "private, no-store"
+    )
+    data = res.json()
+    assert data["accounts"] == 2 and data["legacy"] == 1 and data["emailAccounts"] == 1
+    assert data["verified"] == data["passwordless"] == data["new7"] == 1
+    assert data["loans"] == data["loanUsers"] == data["withData"] == data["saved7"] == 1
+    assert data["subscriptions"] == data["both"] == 0
+    assert all(isinstance(x, int) for x in data.values())
+    monkeypatch.delenv("ADMIN_EMAIL")
+    assert a.get(url).status_code == 403
+    monkeypatch.setenv("ADMIN_EMAIL", "other@example.org")
+    assert a.get(url).status_code == 403
+
+
+def test_unverified_not_admin(fixture, monkeypatch, outbox):
+    a, _, _ = fixture
+    monkeypatch.setenv("ADMIN_EMAIL", "owner@example.org")
+    body = {
+        "purpose": "register",
+        "email": "owner@example.org",
+        "name": "Admin",
+        "password": "example passphrase",
+    }
+    assert a.post("/api/mail", json=body).status_code == 201
+    assert not a.get("/api/account").json()["isAdmin"]
+    assert a.get("/api/admin/overview").status_code == 403
+
+
+def test_list_account_keys(monkeypatch):
+    import httpx
+
+    from backend.store import BlobStore
+
+    monkeypatch.setenv("SUBTRACK_BLOB_ID", "test")
+    monkeypatch.setenv("BLOB_READ_WRITE_TOKEN", "test")
+    db = BlobStore()
+    db.client.close()
+
+    def transport(req):
+        assert req.url.params["prefix"] == "emails/"
+        second = "cursor" in req.url.params
+        key = path("emails", "second" if second else "first")
+        return httpx.Response(
+            200,
+            json={
+                "blobs": [{"pathname": key}, {"pathname": "other.json"}],
+                "hasMore": not second,
+                "cursor": "more",
+            },
+        )
+
+    with httpx.Client(transport=httpx.MockTransport(transport)) as client:
+        db.client = client
+        assert list(db.keys("emails")) == [
+            path("emails", "first"),
+            path("emails", "second"),
+        ]

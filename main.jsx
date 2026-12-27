@@ -1,3 +1,4 @@
+import Admin from "./Admin";
 import { Recovery } from "./Email";
 import Loans from "./Loans";
 import { sampleLoans, loanEvents } from "./loans";
@@ -112,7 +113,13 @@ function App({ user, persist }) {
     ),
     [m, view] = state(month(today)),
     [account, filter] = state(""),
-    [modal, show] = state(linkEmail ? "settings" : ""),
+    [modal, show] = state(
+      user.isAdmin && location.hash === "#admin"
+        ? "admin"
+        : linkEmail
+          ? "settings"
+          : "",
+    ),
     [draft, edit] = state({}),
     [day, pick] = state(today),
     [sort, order] = state(false),
@@ -625,6 +632,7 @@ function App({ user, persist }) {
               edit: draft.id ? "Edit subscription" : "Add subscription",
               day: fmt(day),
               settings: "Settings",
+              admin: "Admin overview",
               clear: "Remove sample data?",
               remove: "Remove subscription?",
               export: "Export calendar",
@@ -751,9 +759,19 @@ function App({ user, persist }) {
               </button>
             </>
           )}
+          {modal === "admin" && user.isAdmin && <Admin />}
           {modal === "settings" && (
             <>
               <strong className="session">{user.email}</strong>
+              {user.isAdmin && (
+                <button
+                  className="outline verifyEmail"
+                  onClick={() => show("admin")}
+                >
+                  <ChartNoAxesColumn />
+                  Admin overview
+                </button>
+              )}
               {!user.demo && <SignOut />}
               <Recovery user={user} autoOpen={linkEmail} />
               <h2>Appearance</h2>
