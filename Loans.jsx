@@ -2,6 +2,8 @@ import Logo, { Picker } from "./Logo";
 import { Breakdown, Adjust } from "./Plan";
 import React, { useState } from "react";
 import {
+  Pencil,
+  Trash2,
   House,
   Car,
   UserRound,
@@ -577,7 +579,7 @@ export default function Loans({
           .sort((a, b) => (next(a) || "z").localeCompare(next(b) || "z"))
           .map((l) => {
             const p = plans.get(l),
-              count = p.rows.length,
+              count = l.months,
               Icon = types[l.type],
               n = l.payments.length,
               d = p.next?.when;
@@ -604,11 +606,22 @@ export default function Loans({
                 </header>
                 <header>
                   <span>
-                    {count ? n + " of " + count + " paid" : "Paid in full"}
+                    {p.progress} of {count}{" "}
+                    {p.savedMonths ? "complete" : "paid"}
                   </span>
-                  <b>{d ? Math.round((n / count) * 100) : 100}%</b>
+                  <b>{d ? Math.round((p.progress / count) * 100) : 100}%</b>
                 </header>
-                <progress max={count || 1} value={d ? n : count || 1} />
+                <progress
+                  max={count}
+                  value={p.progress}
+                  aria-label="Loan progress"
+                />
+                {p.savedMonths > 0 && (
+                  <small className="tenureCredit">
+                    {n} paid · {p.savedMonths} months saved ·{" "}
+                    {p.rows.length - n} remaining
+                  </small>
+                )}
                 <header>
                   <small>{money(p.paid)} paid</small>
                   <small>{money(p.left)} left</small>
@@ -651,6 +664,15 @@ export default function Loans({
                       Payments & rates
                     </button>
                   )}
+                  <button onClick={() => open("Edit loan", l)}>
+                    <Pencil /> Edit loan
+                  </button>
+                  <button
+                    className="danger"
+                    onClick={() => open("Delete loan", l)}
+                  >
+                    <Trash2 /> Delete loan
+                  </button>
                 </div>
                 <header>
                   <button
@@ -828,7 +850,7 @@ export default function Loans({
             <>
               <p>
                 {mode === "Delete loan"
-                  ? "Remove this loan and its entire payment history?"
+                  ? "Delete this loan, its payment history and all adjustments? This cannot be undone."
                   : "Mark EMI #" + loan.payments.length + " as unpaid?"}
               </p>
               <header>

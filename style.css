@@ -1555,3 +1555,13 @@ dialog:has(.adminStats) {
 .adminStats p {
   margin: 0;
 }
+.tenureCredit {
+  display: block;
+  color: var(--green);
+  font-weight: 600;
+  margin-bottom: 8px;
+}
+.loanGrid .planActions button svg {
+  width: 15px;
+  height: 15px;
+}

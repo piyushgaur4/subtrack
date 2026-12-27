@@ -198,6 +198,7 @@ export function Adjust({ loan, save, saving, close }) {
     const row = { kind, from: kind === "part" ? paid : +f.from, value };
     if (kind === "part") row.date = f.date;
     if (kind === "monthly" && f.to) row.to = +f.to;
+    if (kind === "rate" && f.mode === "tenure") row.mode = "tenure";
     if (kind === "rate")
       row.term =
         item?.from === row.from ? (item.term ?? loan.months) : loan.months;
@@ -243,6 +244,10 @@ export function Adjust({ loan, save, saving, close }) {
           </>
         )}
         {plan.next && <span>Next payment · {money(plan.next.amount)}</span>}
+        <span>
+          {plan.rows.length} of {loan.months} months · {plan.savedMonths} saved
+        </span>
+        <span>{plan.rows.length - paid} EMIs remaining</span>
         <b>Principal left · {money(plan.outstanding)}</b>
         <span>
           {plan.next
@@ -278,6 +283,13 @@ export function Adjust({ loan, save, saving, close }) {
                     : "") +
                   (c.kind === "monthly" ? " – " + (c.to || "payoff") : "")}
             </small>
+            {c.kind === "rate" && (
+              <small>
+                {c.mode === "tenure"
+                  ? "Keep EMI · Shorten tenure"
+                  : "Adjust EMI · Keep tenure"}
+              </small>
+            )}
             {!locked ? (
               <header>
                 <button
@@ -345,6 +357,15 @@ export function Adjust({ loan, save, saving, close }) {
               defaultValue={item?.value}
             />
           </label>
+          {kind === "rate" && (
+            <label>
+              Rate change effect
+              <select name="mode" defaultValue={item?.mode ?? "emi"}>
+                <option value="emi">Adjust EMI · Keep tenure</option>
+                <option value="tenure">Keep EMI · Shorten tenure</option>
+              </select>
+            </label>
+          )}
           {kind === "part" ? (
             <label>
               Payment date
@@ -387,7 +408,7 @@ export function Adjust({ loan, save, saving, close }) {
             {kind === "part"
               ? "Reduces principal now, after the last recorded EMI and before the next interest calculation."
               : kind === "rate"
-                ? "Choose the first EMI charged at this rate, including past EMIs. This recalculates estimated payments and interest from that month, keeping payment dates and counts."
+                ? "Choose the first affected EMI, including past EMIs. For a rate cut, keeping the EMI pays off principal faster. The final payment may be smaller."
                 : "Added to the EMI on its due date. Counted as paid when you mark that EMI paid. The final payment is capped at payoff."}
           </p>
           <button

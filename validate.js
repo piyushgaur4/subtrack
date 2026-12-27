@@ -159,6 +159,9 @@ export function validLoans(loans) {
                   (c) =>
                     c &&
                     ["part", "monthly", "once", "rate"].includes(c.kind) &&
+                    (c.mode === undefined ||
+                      (c.kind === "rate" &&
+                        ["emi", "tenure"].includes(c.mode))) &&
                     Number.isFinite(c.value) &&
                     Number.isInteger(c.from) &&
                     c.from >= 0 &&

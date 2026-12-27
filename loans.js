@@ -64,6 +64,16 @@ export function emi(principal, rate, months) {
     ) / 100
   );
 }
+// Count whole instalments with the same paise rounding as the schedule.
+// Carry a shorter maturity into later EMI resets. Exclude planned add-ons here.
+function payoffMonth(balance, rate, payment, start, limit) {
+  for (let n = start; n < limit; n++) {
+    balance +=
+      Math.round((balance * Math.round(rate * 100)) / 120000) - payment;
+    if (balance <= 0) return n;
+  }
+  return limit;
+}
 // Periods are one-based. Part payments follow the recorded instalment count.
 export function projection(l, baseline = false) {
   const { principal, months, payments } = l,
@@ -71,6 +81,7 @@ export function projection(l, baseline = false) {
   const rules = l.changes || [];
   let balance = advanced ? cents(principal) : 0,
     rate = l.rate,
+    maturity = months,
     regular = cents(l.amount);
   let paid = 0,
     interestPaid = 0,
@@ -102,10 +113,24 @@ export function projection(l, baseline = false) {
     if (advanced) {
       for (const change of rules) {
         if (change.kind === "rate" && change.from === n) {
+          if (change.mode === "tenure") {
+            if (change.value >= rate)
+              throw Error(
+                "Shorter tenure needs a rate below " +
+                  rate +
+                  "% at EMI #" +
+                  n +
+                  ". Choose Adjust EMI for a rate increase.",
+              );
+            maturity = payoffMonth(balance, change.value, regular, n, maturity);
+          } else {
+            const end =
+              maturity < months
+                ? Math.min(maturity, change.term || months)
+                : change.term || months;
+            regular = cents(emi(balance / 100, change.value, end - i));
+          }
           rate = change.value;
-          regular = cents(
-            emi(balance / 100, rate, (change.term || months) - i),
-          );
         }
         if (
           !baseline &&
@@ -118,7 +143,7 @@ export function projection(l, baseline = false) {
       }
       interest = Math.round((balance * Math.round(rate * 100)) / 120000);
       payment =
-        n === months
+        n === maturity
           ? balance + interest
           : Math.min(regular, balance + interest);
       if (payment < interest)
@@ -152,6 +177,8 @@ export function projection(l, baseline = false) {
     throw Error("The revised schedule would remove a recorded payment.");
   return {
     rows,
+    savedMonths: months - rows.length,
+    progress: payments.length + months - rows.length,
     paid: paid / 100,
     left: left / 100,
     parts: parts / 100,

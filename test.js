@@ -284,3 +284,49 @@ const [badgeEvent] = loanEvents(
 assert.equal(badgeEvent.icon, "Samsung");
 assert.equal(badgeEvent.type, "Home");
 assert.equal(badgeEvent.paidOn, "assumed");
+
+const shortRate = {
+  kind: "rate",
+  from: 21,
+  value: 8.25,
+  term: 180,
+  mode: "tenure",
+};
+const shorterLoan = { ...december, changes: [shortRate] };
+const shorter = projection(shorterLoan);
+assert(validLoans([shorterLoan]));
+assert.equal(shorter.savedMonths, 3);
+assert.equal(shorter.progress, 23);
+assert.equal(shorter.rows.length, 177);
+assert.equal(shorter.next.amount, 58908.65);
+assert.equal(shorter.next.n, 21);
+assert.equal(shorter.last.when, "2040-01-05");
+assert.equal(shorter.last.balance, 0);
+assert.equal(shorter.paid, projection(december).paid);
+assert.equal(shorter.outstanding, projection(december).outstanding);
+assert.equal(
+  loanEvents([shorterLoan], date("2040-02-01"), date("2040-04-30")).length,
+  0,
+);
+const smaller = projection({
+  ...december,
+  changes: [{ ...shortRate, mode: "emi" }],
+});
+assert.equal(smaller.rows.length, 180);
+assert.equal(smaller.progress, 20);
+assert(smaller.next.amount < shorter.next.amount);
+assert(smaller.totalInterest > shorter.totalInterest);
+const later = projection({
+  ...december,
+  changes: [shortRate, { kind: "rate", from: 30, value: 8, term: 180 }],
+});
+assert.equal(later.rows.length, 177);
+assert(later.rows[29].amount < 58908.65);
+assert.throws(
+  () => projection({ ...december, changes: [{ ...shortRate, value: 9 }] }),
+  /rate below/,
+);
+assert.throws(
+  () => projection({ ...shorterLoan, payments: Array(178).fill("assumed") }),
+  /recorded payment/,
+);

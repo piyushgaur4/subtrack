@@ -84,6 +84,7 @@ class Change(Model):
     value: float = Field(ge=0, le=999999999, allow_inf_nan=False)
     from_month: int = Field(alias="from", ge=0, le=600)
     to: int | None = Field(default=None, ge=1, le=600)
+    mode: Literal["tenure", "emi"] | None = None
     term: int | None = Field(default=None, ge=1, le=600)
     date: str | None = Field(default=None, pattern=r"^\d{4}-\d\d-\d\d$")
 
@@ -129,7 +130,7 @@ class Loan(WithIcon):
             k, n = item.kind, item.from_month
             if (
                 round(item.value, 2) != item.value
-                or (k != "rate" and not item.value)
+                or (k != "rate" and (not item.value or item.mode is not None))
                 or (k == "rate" and item.value > 100)
             ):
                 raise ValueError("Invalid adjustment")
@@ -158,7 +159,7 @@ class Loan(WithIcon):
         return self
 
     def validate_balance(self):
-        """Validate paise balances for the paid portion and its next EMI."""
+        """Mirror the schedule in paise, including rate cuts that keep the EMI."""
         balance = round(self.principal * 100)
         regular = round(self.amount * 100)
         rate = self.rate
@@ -175,28 +176,43 @@ class Loan(WithIcon):
                 additions[n] = additions.get(n, 0) + addition
                 additions[end + 1] = additions.get(end + 1, 0) - addition
         extra = 0
-        for i in range(len(self.payments) + 1):
+        maturity = self.months
+        limit = self.months if any(c.mode == "tenure" for c in changes.values()) else len(self.payments)
+        for i in range(limit + 1):
             balance -= parts.get(i, 0)
             if balance < 0 or (not balance and i < len(self.payments)):
                 raise ValueError("Payment exceeds balance")
-            if not balance or i == self.months:
+            if not balance or i == maturity:
                 break
             n = i + 1
             if n in changes:
                 rule = changes[n]
+                if rule.mode == "tenure":
+                    if rule.value >= rate:
+                        raise ValueError("Shorter tenure requires a rate cut")
+                    projected = balance
+                    for month in range(n, maturity):
+                        projected += (projected * round(rule.value * 100) + 60000) // 120000 - regular
+                        if projected <= 0:
+                            maturity = month
+                            break
+                else:
+                    r = rule.value / 1200
+                    end = rule.term or self.months
+                    if maturity < self.months:
+                        end = min(maturity, end)
+                    remaining = end - i
+                    factor = (
+                        r / -math.expm1(-remaining * math.log1p(r)) if r else 1 / remaining
+                    )
+                    regular = max(1, math.floor(balance * factor + 0.5))
                 rate = rule.value
-                r = rate / 1200
-                remaining = (rule.term or self.months) - i
-                factor = (
-                    r / -math.expm1(-remaining * math.log1p(r)) if r else 1 / remaining
-                )
-                regular = max(1, math.floor(balance * factor + 0.5))
             interest = (balance * round(rate * 100) + 60000) // 120000
-            if n < self.months and regular < interest:
+            if n < maturity and regular < interest:
                 raise ValueError("Insufficient instalment")
             extra += additions.get(n, 0)
             balance = (
-                max(0, balance + interest - regular - extra) if n < self.months else 0
+                max(0, balance + interest - regular - extra) if n < maturity else 0
             )
 
 

@@ -680,3 +680,27 @@ def test_historical_rate_and_loan_icon(fixture):
     body["version"] = 3
     body["loans"][0]["icon"] = "data:text/html;base64,QQ=="
     assert client.put("/api/account", json=body).status_code == 400
+
+
+def test_keep_emi_rate_cut(fixture):
+    client, _, _ = fixture
+    auth(client)
+    change = {"kind": "rate", "mode": "tenure", "from": 21, "value": 8.25, "term": 180}
+    loan = {
+        "id": "home", "name": "Home loan", "type": "Home",
+        "start": "2025-05-05", "months": 180, "amount": 58908.65,
+        "principal": 6000000, "rate": 8.45, "payments": ["assumed"] * 20,
+        "changes": [change],
+    }
+    body = {"items": [], "loans": [loan], "version": 1}
+    assert client.put("/api/account", json=body).status_code == 200
+    assert client.get("/api/account").json()["loans"] == [loan]
+    body["version"] = 2
+    for invalid in ({"value": 9}, {"mode": "bad"}, {"kind": "once"}):
+        loan["changes"] = [{**change, **invalid}]
+        assert client.put("/api/account", json=body).status_code == 400
+    loan["changes"] = [change]
+    loan["payments"] = ["assumed"] * 178
+    assert client.put("/api/account", json=body).status_code == 400
+    loan["payments"].pop()
+    assert client.put("/api/account", json=body).status_code == 200
