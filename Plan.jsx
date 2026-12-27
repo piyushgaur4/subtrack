@@ -14,9 +14,17 @@ const titles = {
   rate: "Interest rate change",
 };
 export function Breakdown({ loan, highlight, open }) {
-  const plan = projection(loan),
-    base = projection(loan, true);
-  const saved = Math.max(0, base.totalInterest - plan.totalInterest);
+  const plan = projection(loan);
+  let saved;
+  try {
+    saved = Math.max(
+      0,
+      projection(loan, true).totalInterest - plan.totalInterest,
+    );
+  } catch {
+    // Without prepayments a fixed EMI may no longer cover a later rate hike.
+    saved = null;
+  }
   const [filter, select] = useState("all");
   const rows = plan.rows.filter(
     (r) => filter === "all" || (filter === "paid" ? r.paidOn : !r.paidOn),
@@ -34,7 +42,7 @@ export function Breakdown({ loan, highlight, open }) {
               ["Interest paid", plan.interestPaid],
               ["Projected interest", plan.totalInterest],
               ["Total repayment", plan.paid + plan.left],
-              ["Est. interest saved", saved],
+              ...(saved == null ? [] : [["Est. interest saved", saved]]),
             ].map(([title, value]) => (
               <div key={title}>
                 <small>{title}</small>
@@ -49,6 +57,11 @@ export function Breakdown({ loan, highlight, open }) {
             Monthly reducing balance. Savings compare the same rate changes
             without extra payments. Fees and daily interest excluded.
           </p>
+          {plan.addedMonths > 0 && (
+            <b>
+              {plan.addedMonths} months added · {plan.rows.length} months total
+            </b>
+          )}
           {plan.rows.length < loan.months && (
             <b>
               {loan.months - plan.rows.length} months earlier than the original
@@ -127,11 +140,13 @@ export function Breakdown({ loan, highlight, open }) {
             {loan.principal && (
               <>
                 <header>
-                  <span>Principal</span>
+                  <span>Principal · {r.principalPercent.toFixed(2)}%</span>
                   {money(r.principal)}
                 </header>
                 <header>
-                  <span>Interest</span>
+                  <span>
+                    Interest · {(100 - r.principalPercent).toFixed(2)}%
+                  </span>
                   {money(r.interest)}
                 </header>
                 {r.extra > 0 && (
@@ -201,7 +216,9 @@ export function Adjust({ loan, save, saving, close }) {
     if (kind === "rate" && f.mode === "tenure") row.mode = "tenure";
     if (kind === "rate")
       row.term =
-        item?.from === row.from ? (item.term ?? loan.months) : loan.months;
+        item?.from === row.from
+          ? (item.term ?? Math.max(loan.months, row.from))
+          : Math.max(loan.months, row.from);
     if (row.to && row.to < row.from)
       return warn("End month must follow the start month.");
     if (
@@ -215,7 +232,10 @@ export function Adjust({ loan, save, saving, close }) {
   }
   const first = kind === "rate" ? 1 : paid + 1;
   const dates = Array.from(
-    { length: loan.months - first + 1 },
+    {
+      length:
+        Math.max(loan.months, plan.rows.length, item?.from || 0) - first + 1,
+    },
     (_, i) => first + i,
   ).map((n) => (
     <option key={n} value={n}>
@@ -245,8 +265,17 @@ export function Adjust({ loan, save, saving, close }) {
         )}
         {plan.next && <span>Next payment · {money(plan.next.amount)}</span>}
         <span>
-          {plan.rows.length} of {loan.months} months · {plan.savedMonths} saved
+          {plan.rows.length} months ·{" "}
+          {plan.addedMonths
+            ? plan.addedMonths + " added"
+            : plan.savedMonths + " saved"}{" "}
+          vs original {loan.months}
         </span>
+        {plan.rows.length !== original.rows.length && (
+          <span>
+            Tenure change · {original.rows.length} → {plan.rows.length} months
+          </span>
+        )}
         <span>{plan.rows.length - paid} EMIs remaining</span>
         <b>Principal left · {money(plan.outstanding)}</b>
         <span>
@@ -286,7 +315,7 @@ export function Adjust({ loan, save, saving, close }) {
             {c.kind === "rate" && (
               <small>
                 {c.mode === "tenure"
-                  ? "Keep EMI · Shorten tenure"
+                  ? "Keep EMI · Adjust tenure"
                   : "Adjust EMI · Keep tenure"}
               </small>
             )}
@@ -362,7 +391,7 @@ export function Adjust({ loan, save, saving, close }) {
               Rate change effect
               <select name="mode" defaultValue={item?.mode ?? "emi"}>
                 <option value="emi">Adjust EMI · Keep tenure</option>
-                <option value="tenure">Keep EMI · Shorten tenure</option>
+                <option value="tenure">Keep EMI · Adjust tenure</option>
               </select>
             </label>
           )}
@@ -408,7 +437,7 @@ export function Adjust({ loan, save, saving, close }) {
             {kind === "part"
               ? "Reduces principal now, after the last recorded EMI and before the next interest calculation."
               : kind === "rate"
-                ? "Choose the first affected EMI, including past EMIs. For a rate cut, keeping the EMI pays off principal faster. The final payment may be smaller."
+                ? "Choose the first affected EMI, including past EMIs. Keeping the EMI can extend tenure after a rate increase or shorten it after a cut. The final payment may be smaller."
                 : "Added to the EMI on its due date. Counted as paid when you mark that EMI paid. The final payment is capped at payoff."}
           </p>
           <button

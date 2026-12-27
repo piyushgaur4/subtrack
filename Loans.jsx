@@ -738,7 +738,7 @@ export default function Loans({
           .sort((a, b) => (next(a) || "z").localeCompare(next(b) || "z"))
           .map((l) => {
             const p = plans.get(l),
-              count = l.months,
+              count = l.months + p.addedMonths,
               Icon = types[l.type],
               n = l.payments.length,
               d = p.next?.when;
@@ -775,6 +775,12 @@ export default function Loans({
                   value={p.progress}
                   aria-label="Loan progress"
                 />
+                {p.addedMonths > 0 && (
+                  <small className="tenureCredit">
+                    Original {l.months} months · {p.addedMonths} added ·{" "}
+                    {p.rows.length - n} remaining
+                  </small>
+                )}
                 {p.savedMonths > 0 && (
                   <small className="tenureCredit">
                     {n} paid · {p.savedMonths} months saved ·{" "}

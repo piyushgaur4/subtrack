@@ -696,7 +696,7 @@ def test_keep_emi_rate_cut(fixture):
     assert client.put("/api/account", json=body).status_code == 200
     assert client.get("/api/account").json()["loans"] == [loan]
     body["version"] = 2
-    for invalid in ({"value": 9}, {"mode": "bad"}, {"kind": "once"}):
+    for invalid in ({"value": 15}, {"mode": "bad"}, {"kind": "once"}):
         loan["changes"] = [{**change, **invalid}]
         assert client.put("/api/account", json=body).status_code == 400
     loan["changes"] = [change]
@@ -704,3 +704,22 @@ def test_keep_emi_rate_cut(fixture):
     assert client.put("/api/account", json=body).status_code == 400
     loan["payments"].pop()
     assert client.put("/api/account", json=body).status_code == 200
+
+
+def test_extended_loan_after_rate_hike(fixture):
+    client, _, _ = fixture
+    auth(client)
+    loan = {
+        "id": "home", "name": "Home loan", "type": "Home",
+        "start": "2025-05-05", "months": 180, "amount": 59084.37,
+        "principal": 6000000, "rate": 8.5, "payments": ["assumed"] * 186,
+        "changes": [
+            {"kind": "rate", "mode": "tenure", "from": n, "value": rate}
+            for n, rate in [(2, 8.25), (3, 7.75), (21, 9)]
+        ],
+    }
+    body = {"items": [], "loans": [loan], "version": 1}
+    assert client.put("/api/account", json=body).status_code == 400
+    loan["payments"].pop()
+    assert client.put("/api/account", json=body).status_code == 200
+    assert client.get("/api/account").json()["loans"] == [loan]

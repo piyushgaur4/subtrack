@@ -40,7 +40,9 @@ export function automatic(loan) {
 
 export function asOf(loan, today) {
   if (!automatic(loan)) return loan;
-  const count = dueCount(loan, today);
+  const count = loan.changes?.some((c) => c.mode === "tenure")
+    ? projection(loan).rows.filter((r) => r.when <= today).length
+    : dueCount(loan, today);
   if (count <= loan.payments.length) return loan;
   const payments = [...loan.payments];
   for (const row of projection(loan).rows.slice(payments.length, count)) {
@@ -65,14 +67,20 @@ export function emi(principal, rate, months) {
   );
 }
 // Count whole instalments with the same paise rounding as the schedule.
-// Carry a shorter maturity into later EMI resets. Exclude planned add-ons here.
-function payoffMonth(balance, rate, payment, start, limit) {
-  for (let n = start; n < limit; n++) {
+// Carry the revised maturity into later EMI resets. Exclude planned add-ons here.
+function payoffMonth(balance, rate, payment, start) {
+  if (payment <= Math.round((balance * Math.round(rate * 100)) / 120000))
+    throw Error(
+      "The EMI cannot reduce principal at this rate. Choose Adjust EMI.",
+    );
+  for (let n = start; n <= 600; n++) {
     balance +=
       Math.round((balance * Math.round(rate * 100)) / 120000) - payment;
     if (balance <= 0) return n;
   }
-  return limit;
+  throw Error(
+    "This rate would extend the loan past 600 months. Choose Adjust EMI.",
+  );
 }
 // Periods are one-based. Part payments follow the recorded instalment count.
 export function projection(l, baseline = false) {
@@ -90,7 +98,7 @@ export function projection(l, baseline = false) {
     left = 0,
     parts = 0;
   const rows = [];
-  for (let i = 0; i <= months; i++) {
+  for (let i = 0; i <= maturity; i++) {
     if (advanced && !baseline) {
       for (const p of rules)
         if (p.kind === "part" && p.from === i) {
@@ -103,7 +111,7 @@ export function projection(l, baseline = false) {
         }
     }
     if (i === payments.length) outstanding = balance;
-    if (i === months || (advanced && !balance)) break;
+    if (i === maturity || (advanced && !balance)) break;
     const n = i + 1,
       paidOn = payments[i];
     let interest = 0,
@@ -114,20 +122,9 @@ export function projection(l, baseline = false) {
       for (const change of rules) {
         if (change.kind === "rate" && change.from === n) {
           if (change.mode === "tenure") {
-            if (change.value >= rate)
-              throw Error(
-                "Shorter tenure needs a rate below " +
-                  rate +
-                  "% at EMI #" +
-                  n +
-                  ". Choose Adjust EMI for a rate increase.",
-              );
-            maturity = payoffMonth(balance, change.value, regular, n, maturity);
+            maturity = payoffMonth(balance, change.value, regular, n);
           } else {
-            const end =
-              maturity < months
-                ? Math.min(maturity, change.term || months)
-                : change.term || months;
+            const end = maturity !== months ? maturity : change.term || months;
             regular = cents(emi(balance / 100, change.value, end - i));
           }
           rate = change.value;
@@ -137,7 +134,7 @@ export function projection(l, baseline = false) {
           ((change.kind === "once" && n === change.from) ||
             (change.kind === "monthly" &&
               n >= change.from &&
-              n <= (change.to || months)))
+              n <= (change.to || maturity)))
         )
           requested += cents(change.value);
       }
@@ -164,6 +161,8 @@ export function projection(l, baseline = false) {
       paidOn,
       interest: interest / 100,
       principal: (value - interest) / 100,
+      principalPercent:
+        advanced && value ? (100 * (value - interest)) / value : null,
       extra: extra / 100,
       amount: value / 100,
       balance: balance / 100,
@@ -177,8 +176,9 @@ export function projection(l, baseline = false) {
     throw Error("The revised schedule would remove a recorded payment.");
   return {
     rows,
-    savedMonths: months - rows.length,
-    progress: payments.length + months - rows.length,
+    savedMonths: Math.max(0, months - rows.length),
+    addedMonths: Math.max(0, rows.length - months),
+    progress: payments.length + Math.max(0, months - rows.length),
     paid: paid / 100,
     left: left / 100,
     parts: parts / 100,
@@ -289,7 +289,7 @@ export function correctTerms(loan, terms, today) {
     )
       updated.amount = emi(principal, rate, months);
     updated.changes = (loan.changes || []).map((c) => {
-      if (c.from > months || c.to > months)
+      if (months !== loan.months && (c.from > months || c.to > months))
         throw Error("Move or remove adjustments beyond the new tenure first.");
       return c.kind === "rate" && months !== loan.months
         ? { ...c, term: months }
@@ -306,7 +306,10 @@ export function correctTerms(loan, terms, today) {
   if (updated.autoPaid) {
     while (payments.at(-1) === "assumed") payments.pop();
   }
-  if (payments.length > months)
+  if (
+    payments.length > months &&
+    !updated.changes?.some((c) => c.mode === "tenure")
+  )
     throw Error("The new tenure must include all recorded payments.");
   updated.payments = payments;
   const result = asOf(updated, today);

@@ -89,6 +89,8 @@ export function validItems(items) {
 }
 
 export function validLoans(loans) {
+  const limit = (l) =>
+    l.changes?.some((c) => c?.mode === "tenure") ? 600 : l.months;
   const validDate = (d) =>
     typeof d === "string" &&
     /^\d{4}-\d\d-\d\d$/.test(d) &&
@@ -165,7 +167,7 @@ export function validLoans(loans) {
                     Number.isFinite(c.value) &&
                     Number.isInteger(c.from) &&
                     c.from >= 0 &&
-                    c.from <= l.months &&
+                    c.from <= limit(l) &&
                     (c.kind !== "part" || validDate(c.date)),
                 ))))) &&
         validIcon(l.icon) &&
@@ -181,7 +183,7 @@ export function validLoans(loans) {
               l.months)) &&
         (l.autoPaid === undefined || typeof l.autoPaid === "boolean") &&
         Array.isArray(l.payments) &&
-        l.payments.length <= l.months &&
+        l.payments.length <= limit(l) &&
         l.payments.every(
           (p) => p === "assumed" || p === "imported" || validDate(p),
         ),

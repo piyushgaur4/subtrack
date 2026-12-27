@@ -117,7 +117,9 @@ class Loan(WithIcon):
             count = (last.year - first.year) * 12 + last.month - first.month + 1
             if self.months != count or (count == 1 and first != last):
                 raise ValueError("Final date must match loan term")
-        if len(self.payments) > self.months or round(self.amount, 2) != self.amount:
+        has_reset = any(c.mode == "tenure" for c in self.changes or [])
+        limit = 600 if has_reset else self.months
+        if len(self.payments) > limit or round(self.amount, 2) != self.amount:
             raise ValueError("Invalid term or amount")
         if (self.principal is None) != (self.rate is None) or (
             self.changes and self.principal is None
@@ -138,10 +140,10 @@ class Loan(WithIcon):
                 if not item.date or n > len(self.payments):
                     raise ValueError("Invalid payment position")
                 Entry.calendar_date(item.date)
-            elif not 1 <= n <= self.months:
+            elif not 1 <= n <= limit:
                 raise ValueError("Invalid month")
             if item.to is not None and (
-                k != "monthly" or not n <= item.to <= self.months
+                k != "monthly" or not n <= item.to <= limit
             ):
                 raise ValueError("Invalid range")
             if item.term is not None and (k != "rate" or item.term < n):
@@ -159,7 +161,7 @@ class Loan(WithIcon):
         return self
 
     def validate_balance(self):
-        """Mirror the schedule in paise, including rate cuts that keep the EMI."""
+        """Mirror the schedule in paise, including rate changes that keep the EMI."""
         balance = round(self.principal * 100)
         regular = round(self.amount * 100)
         rate = self.rate
@@ -171,36 +173,39 @@ class Loan(WithIcon):
             elif rule.kind == "rate":
                 changes[n] = rule
             else:
-                end = n if rule.kind == "once" else rule.to or self.months
+                end = n if rule.kind == "once" else rule.to or 600
                 addition = round(rule.value * 100)
                 additions[n] = additions.get(n, 0) + addition
                 additions[end + 1] = additions.get(end + 1, 0) - addition
         extra = 0
         maturity = self.months
-        limit = self.months if any(c.mode == "tenure" for c in changes.values()) else len(self.payments)
+        limit = 600 if any(c.mode == "tenure" for c in changes.values()) else len(self.payments)
         for i in range(limit + 1):
             balance -= parts.get(i, 0)
             if balance < 0 or (not balance and i < len(self.payments)):
                 raise ValueError("Payment exceeds balance")
             if not balance or i == maturity:
+                if i < len(self.payments):
+                    raise ValueError("Payment after payoff")
                 break
             n = i + 1
             if n in changes:
                 rule = changes[n]
                 if rule.mode == "tenure":
-                    if rule.value >= rate:
-                        raise ValueError("Shorter tenure requires a rate cut")
                     projected = balance
-                    for month in range(n, maturity):
-                        projected += (projected * round(rule.value * 100) + 60000) // 120000 - regular
+                    for month in range(n, 601):
+                        cost = (projected * round(rule.value * 100) + 60000) // 120000
+                        if regular <= cost:
+                            raise ValueError("EMI must reduce principal")
+                        projected += cost - regular
                         if projected <= 0:
                             maturity = month
                             break
+                    else:
+                        raise ValueError("Tenure exceeds 600 months")
                 else:
                     r = rule.value / 1200
-                    end = rule.term or self.months
-                    if maturity < self.months:
-                        end = min(maturity, end)
+                    end = maturity if maturity != self.months else (rule.term or self.months)
                     remaining = end - i
                     factor = (
                         r / -math.expm1(-remaining * math.log1p(r)) if r else 1 / remaining

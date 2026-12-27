@@ -323,8 +323,8 @@ const later = projection({
 assert.equal(later.rows.length, 177);
 assert(later.rows[29].amount < 58908.65);
 assert.throws(
-  () => projection({ ...december, changes: [{ ...shortRate, value: 9 }] }),
-  /rate below/,
+  () => projection({ ...december, changes: [{ ...shortRate, value: 15 }] }),
+  /cannot reduce principal/,
 );
 assert.throws(
   () => projection({ ...shorterLoan, payments: Array(178).fill("assumed") }),
@@ -370,3 +370,46 @@ assert.equal(
     .amount,
   31770.83,
 );
+
+const floatingHome = {
+  ...december,
+  rate: 8.5,
+  amount: 59084.37,
+  changes: [
+    { kind: "rate", from: 2, value: 8.25, mode: "tenure" },
+    { kind: "rate", from: 3, value: 7.75, mode: "tenure" },
+    { kind: "rate", from: 21, value: 9, mode: "tenure" },
+  ],
+};
+const hike = projection(floatingHome);
+assert.equal(hike.rows.length, 185);
+assert.equal(hike.addedMonths, 5);
+assert.equal(hike.progress, 20);
+assert.equal(hike.next.amount, 59084.37);
+assert.equal(hike.last.when, "2040-09-05");
+assert.equal(hike.last.balance, 0);
+assert(hike.last.amount <= 59084.37);
+assert.deepEqual(
+  hike.rows.slice(0, 3).map((r) => r.principalPercent.toFixed(2)),
+  ["28.07", "30.38", "34.79"],
+);
+const doneHome = asOf(floatingHome, "2040-09-05");
+assert.equal(doneHome.payments.length, 185);
+assert(validLoans([doneHome]));
+const cutAgain = projection({
+  ...floatingHome,
+  changes: [
+    ...floatingHome.changes,
+    { kind: "rate", from: 22, value: 8.25, mode: "tenure" },
+  ],
+});
+assert(cutAgain.rows.length < 180);
+const resetAgain = projection({
+  ...floatingHome,
+  changes: [
+    ...floatingHome.changes,
+    { kind: "rate", from: 182, value: 8.5, term: 185 },
+  ],
+});
+assert.equal(resetAgain.rows.length, 185);
+assert(resetAgain.rows[181].amount < 59084.37);
