@@ -106,7 +106,17 @@ export function validLoans(loans) {
       (l) =>
         l &&
         Object.keys(l)
-          .filter((k) => k !== "end")
+          .filter(
+            (k) =>
+              ![
+                "end",
+                "principal",
+                "rate",
+                "changes",
+                "lender",
+                "notes",
+              ].includes(k),
+          )
           .sort()
           .join(",") === "amount,id,months,name,payments,start,type" &&
         typeof l.id === "string" &&
@@ -116,9 +126,15 @@ export function validLoans(loans) {
         l.name.length > 0 &&
         l.name.length <= 40 &&
         !/[\x00-\x1f]/.test(l.name) &&
-        ["Home", "Car", "Personal", "Mobile", "Education", "Other"].includes(
-          l.type,
-        ) &&
+        [
+          "Home",
+          "Car",
+          "Personal",
+          "Mobile",
+          "Education",
+          "Business",
+          "Other",
+        ].includes(l.type) &&
         Number.isFinite(l.amount) &&
         l.amount >= 0.01 &&
         l.amount <= 999999999 &&
@@ -126,6 +142,30 @@ export function validLoans(loans) {
         Number.isInteger(l.months) &&
         l.months >= 1 &&
         l.months <= 600 &&
+        (l.lender === undefined ||
+          (typeof l.lender === "string" && l.lender.length <= 80)) &&
+        (l.notes === undefined ||
+          (typeof l.notes === "string" && l.notes.length <= 400)) &&
+        ((l.principal === undefined && l.rate === undefined && !l.changes) ||
+          (Number.isFinite(l.principal) &&
+            l.principal >= 1 &&
+            l.principal <= 999999999 &&
+            Number.isFinite(l.rate) &&
+            l.rate >= 0 &&
+            l.rate <= 100 &&
+            (l.changes === undefined ||
+              (Array.isArray(l.changes) &&
+                l.changes.length <= 200 &&
+                l.changes.every(
+                  (c) =>
+                    c &&
+                    ["part", "monthly", "once", "rate"].includes(c.kind) &&
+                    Number.isFinite(c.value) &&
+                    Number.isInteger(c.from) &&
+                    c.from >= 0 &&
+                    c.from <= l.months &&
+                    (c.kind !== "part" || validDate(c.date)),
+                ))))) &&
         validDate(l.start) &&
         (l.end === undefined ||
           (validDate(l.end) &&

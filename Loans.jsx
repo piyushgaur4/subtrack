@@ -1,3 +1,4 @@
+import { Breakdown, Adjust } from "./Plan";
 import React, { useState } from "react";
 import {
   House,
@@ -11,13 +12,14 @@ import {
   History,
 } from "lucide-react";
 import { money, iso, date } from "./model";
-import { due, summary, termMonths } from "./loans";
+import { due, summary, termMonths, emi, projection } from "./loans";
 const types = {
   Home: House,
   Car,
   Personal: UserRound,
   Mobile: Smartphone,
   Education: GraduationCap,
+  Business: Landmark,
   Other: Landmark,
 };
 const pretty = (s) =>
@@ -32,6 +34,9 @@ function LoanForm({ loan, today, close, saving, commit }) {
     [choice, choose] = useState(loan?.end ? "date" : "total"),
     [total, setTotal] = useState(loan?.months ?? ""),
     [end, setEnd] = useState(loan?.end || "");
+  const [advanced, toggle] = useState(!!loan?.principal),
+    [principal, borrow] = useState(loan?.principal || ""),
+    [rate, interest] = useState(loan?.rate ?? "");
   const months = termMonths(start, +paid, choice, total, end);
   const schedule = { start, months, ...(choice === "date" ? { end } : {}) };
   const valid =
@@ -46,69 +51,211 @@ function LoanForm({ loan, today, close, saving, commit }) {
     +paid >= 0 &&
     +paid <= months;
   const last = valid ? due(schedule, months - 1) : "";
+  const locked =
+    !!loan?.payments.length || !!loan?.changes?.some((c) => c.kind === "part");
+  const calculated =
+    advanced &&
+    valid &&
+    +principal >= 1 &&
+    rate !== "" &&
+    +rate >= 0 &&
+    +rate <= 100
+      ? emi(+principal, +rate, months)
+      : 0;
+  const initial = locked ? loan.amount : calculated;
+  const finance = advanced
+    ? { principal: +principal, rate: +rate, amount: initial }
+    : {};
+  let preview, exception;
+  if (advanced && calculated) {
+    try {
+      if (loan?.changes?.some((c) => c.from > months || c.to > months))
+        throw Error("Move or remove adjustments beyond the new term first.");
+      const changes = [...(loan?.changes || [])];
+      if (
+        locked &&
+        loan.months !== months &&
+        !changes.some((c) => c.kind === "rate" && c.from === +paid + 1)
+      ) {
+        const prior = changes
+          .filter((c) => c.kind === "rate" && c.from <= +paid)
+          .sort((a, b) => b.from - a.from)[0];
+        changes.push({
+          kind: "rate",
+          from: +paid + 1,
+          value: prior?.value ?? +rate,
+          term: months,
+        });
+      }
+      finance.changes = changes.map((c) =>
+        c.kind === "rate" && c.from > +paid ? { ...c, term: months } : c,
+      );
+      preview = projection({
+        ...schedule,
+        ...finance,
+        payments: loan?.payments || Array(+paid).fill("imported"),
+      });
+      if (
+        preview.rows.length < +paid ||
+        preview.rows.some((r) => r.amount <= 0)
+      )
+        throw Error("Check principal, rate and term.");
+      if (
+        locked &&
+        !loan.principal &&
+        preview.rows.slice(0, +paid).some((r) => r.amount !== loan.amount)
+      )
+        throw Error("These values would change an existing payment.");
+    } catch (e) {
+      exception = e.message;
+    }
+  }
   const issue =
-    choice === "date" && end && end < start
+    exception ||
+    (advanced && calculated > 999999999
+      ? "Calculated EMI exceeds the supported limit."
+      : "") ||
+    (choice === "date" && end && end < start
       ? "The end date cannot be before the first EMI."
       : choice === "date" && end && months === 1 && end !== start
         ? "A single EMI must end on its first payment date."
         : months > 600
           ? "The maximum term is 600 months."
-          : months > 0 && (months < +paid || (loan && months === +paid))
+          : months > 0 &&
+              (months < +paid ||
+                (loan && months === +paid && loan.months !== months))
             ? "Choose a term that keeps your recorded payments and leaves an unpaid EMI."
             : !loan && valid && +paid && due(schedule, +paid - 1) > today
               ? "Only include past instalments here. Record advance payments separately."
-              : "";
+              : "");
   function submit(e) {
     e.preventDefault();
     if (!valid || issue) return;
-    if (loan) {
-      const updated = { ...loan, ...schedule };
-      if (choice !== "date") delete updated.end;
-      return commit(updated);
-    }
     const form = new FormData(e.currentTarget);
-    commit({
+    const updated = {
+      ...(loan || {
+        id: crypto.randomUUID(),
+        payments: Array(+paid).fill("imported"),
+      }),
       ...schedule,
-      id: crypto.randomUUID(),
+      ...finance,
       name: form.get("name").trim(),
       type: form.get("type"),
-      amount: +form.get("amount"),
-      payments: Array(+paid).fill("imported"),
-    });
+      lender: form.get("lender").trim(),
+      notes: form.get("notes").trim(),
+      amount: advanced ? initial : +form.get("amount"),
+    };
+    if (choice !== "date") delete updated.end;
+    commit(updated);
   }
   return (
     <form onSubmit={submit}>
-      {!loan ? (
-        <>
-          <label>
-            Loan type
-            <select name="type">
-              {Object.keys(types).map((k) => (
-                <option key={k}>{k}</option>
-              ))}
-            </select>
-          </label>
-          <label>
-            Loan name
-            <input
-              required
-              name="name"
-              maxLength={40}
-              pattern=".*\S.*"
-              placeholder="e.g. SBI home loan"
-            />
-          </label>
+      <>
+        <label>
+          Loan type
+          <select name="type" defaultValue={loan?.type}>
+            {Object.keys(types).map((k) => (
+              <option key={k}>{k}</option>
+            ))}
+          </select>
+        </label>
+        <label>
+          Loan name
+          <input
+            required
+            name="name"
+            defaultValue={loan?.name}
+            maxLength={40}
+            pattern=".*\S.*"
+            placeholder="e.g. SBI home loan"
+          />
+        </label>
+        <label>
+          Lender (optional)
+          <input
+            name="lender"
+            defaultValue={loan?.lender}
+            maxLength={80}
+            placeholder="Bank or lender"
+          />
+        </label>
+        <label>
+          Notes (optional)
+          <input name="notes" maxLength={400} defaultValue={loan?.notes} />
+        </label>
+        {!loan?.principal && (
+          <div className="joinMethods">
+            <button
+              type="button"
+              aria-pressed={!advanced}
+              onClick={() => toggle(false)}
+            >
+              I know my EMI
+            </button>
+            <button
+              type="button"
+              aria-pressed={advanced}
+              onClick={() => toggle(true)}
+            >
+              Calculate EMI
+            </button>
+          </div>
+        )}
+        {advanced ? (
+          <>
+            <label>
+              Original principal (₹)
+              <input
+                type="number"
+                required
+                min="1"
+                step=".01"
+                max="999999999"
+                name="principal"
+                value={principal}
+                readOnly={locked && !!loan.principal}
+                onChange={(e) => borrow(e.target.value)}
+              />
+            </label>
+            <label>
+              Annual interest (%)
+              <input
+                type="number"
+                required
+                min="0"
+                step=".01"
+                max="100"
+                name="rate"
+                value={rate}
+                readOnly={locked && !!loan.principal}
+                onChange={(e) => interest(e.target.value)}
+              />
+            </label>
+            {locked && (
+              <small>
+                Recorded EMI of {money(loan.amount)} retained. Use Payments &
+                rates for later rate changes.
+              </small>
+            )}
+          </>
+        ) : (
           <label>
             Monthly EMI (₹)
             <input
               required
               name="amount"
+              defaultValue={loan?.amount}
+              readOnly={locked}
               type="number"
               min=".01"
               step=".01"
               max="999999999"
             />
           </label>
+        )}
+      </>
+      {!loan ? (
+        <>
           <label>
             First EMI date
             <input
@@ -204,9 +351,19 @@ function LoanForm({ loan, today, close, saving, commit }) {
         ) : (
           valid && (
             <div className="termPreview">
-              <b>Final EMI · {pretty(last)}</b>
+              {preview && (
+                <>
+                  <b>EMI · {money(preview.next?.amount ?? initial)}</b>
+                  <span>Total interest · {money(preview.totalInterest)}</span>
+                  <span>
+                    Total repayment · {money(preview.paid + preview.left)}
+                  </span>
+                </>
+              )}
+              <b>Final EMI · {pretty(preview?.last?.when || last)}</b>
               <span>
-                {months - paid} remaining · {months} total
+                {(preview?.rows.length ?? months) - paid} remaining ·{" "}
+                {preview?.rows.length ?? months} total
               </span>
             </div>
           )
@@ -216,17 +373,28 @@ function LoanForm({ loan, today, close, saving, commit }) {
         <button type="button" onClick={close}>
           Cancel
         </button>
-        <button className="primary" disabled={saving || !valid || !!issue}>
-          {loan ? "Save end date" : "Save loan"}
+        <button
+          className="primary"
+          disabled={saving || !valid || !!issue || (advanced && !preview)}
+        >
+          {loan ? "Save changes" : "Save loan"}
         </button>
       </header>
     </form>
   );
 }
 
-export default function Loans({ loans, save, Modal, saving, error }) {
-  const [mode, set] = useState(""),
-    [id, select] = useState("");
+export default function Loans({
+  loans,
+  save,
+  Modal,
+  saving,
+  error,
+  focus,
+  clearFocus,
+}) {
+  const [mode, set] = useState(focus ? "Loan details" : ""),
+    [id, select] = useState(focus?.loanId || "");
   const today = iso(new Date());
   const loan = loans.find((l) => l.id === id);
   function open(mode, l) {
@@ -234,17 +402,33 @@ export default function Loans({ loans, save, Modal, saving, error }) {
 
     set(mode);
   }
+  const plan = loan && projection(loan);
+  const replace = (row) => commit(loans.map((l) => (l === loan ? row : l)));
   const close = () => {
-    if (!saving) set("");
+    if (!saving) {
+      clearFocus?.();
+      set("");
+    }
   };
   async function commit(next) {
-    if (await save(next)) set("");
+    if (await save(next)) {
+      filterStatus("All");
+      clearFocus?.();
+      set("");
+    }
   }
   function update(payments) {
     return commit(loans.map((l) => (l === loan ? { ...l, payments } : l)));
   }
-  const next = (l) =>
-    l.payments.length === l.months ? "" : due(l, l.payments.length);
+  const [status, filterStatus] = useState("All");
+  const plans = React.useMemo(
+    () => new Map(loans.map((l) => [l, projection(l)])),
+    [loans],
+  );
+  const next = (l) => plans.get(l).next?.when || "";
+  const visible = loans.filter(
+    (l) => status === "All" || !!next(l) === (status === "Active"),
+  );
   return (
     <>
       <header className="top">
@@ -267,7 +451,7 @@ export default function Loans({ loans, save, Modal, saving, error }) {
               [
                 "Total paid",
                 "Scheduled amount left",
-                "Monthly EMI · active loans",
+                "Next payments incl. add-ons",
               ][i]
             }
             <strong>{money(n)}</strong>
@@ -275,8 +459,8 @@ export default function Loans({ loans, save, Modal, saving, error }) {
         ))}
       </section>
       <p className="loanNote">
-        Fixed monthly instalments including interest. The remaining amount is
-        the sum of unpaid EMIs, not the lender’s principal balance.
+        Scheduled amounts include interest and planned add-ons. Open a loan for
+        its principal balance and repayment schedule.
       </p>
       {!loans.length && (
         <section className="emptyLoan">
@@ -291,13 +475,31 @@ export default function Loans({ loans, save, Modal, saving, error }) {
           </button>
         </section>
       )}
+      {!!loans.length && (
+        <div className="paymentScope loanFilter">
+          {["All", "Active", "Closed"].map((v) => (
+            <button
+              key={v}
+              aria-pressed={status === v}
+              onClick={() => filterStatus(v)}
+            >
+              {v}
+            </button>
+          ))}
+        </div>
+      )}
+      {!!loans.length && !visible.length && (
+        <p>No {status.toLowerCase()} loans.</p>
+      )}
       <div className="loanGrid">
-        {[...loans]
+        {[...visible]
           .sort((a, b) => (next(a) || "z").localeCompare(next(b) || "z"))
           .map((l) => {
-            const Icon = types[l.type],
+            const p = plans.get(l),
+              count = p.rows.length,
+              Icon = types[l.type],
               n = l.payments.length,
-              d = next(l);
+              d = p.next?.when;
             return (
               <section key={l.id}>
                 <header>
@@ -306,23 +508,32 @@ export default function Loans({ loans, save, Modal, saving, error }) {
                       <Icon />
                     </i>
                     <div>
-                      <small>{l.type}</small>
+                      <small>
+                        {l.type}
+                        {l.lender ? " · " + l.lender : ""}
+                      </small>
                       <h2>{l.name}</h2>
                     </div>
                   </div>
-                  <b>{money(l.amount)} / mo</b>
+                  <b>{d ? money(p.next.amount) + " / mo" : "Closed"}</b>
                 </header>
                 <header>
                   <span>
-                    {n} of {l.months} paid
+                    {count ? n + " of " + count + " paid" : "Paid in full"}
                   </span>
-                  <b>{Math.round((n / l.months) * 100)}%</b>
+                  <b>{d ? Math.round((n / count) * 100) : 100}%</b>
                 </header>
-                <progress max={l.months} value={n} />
+                <progress max={count || 1} value={d ? n : count || 1} />
                 <header>
-                  <small>{money(l.amount * n)} paid</small>
-                  <small>{money((l.months - n) * l.amount)} left</small>
+                  <small>{money(p.paid)} paid</small>
+                  <small>{money(p.left)} left</small>
                 </header>
+                {l.principal && (
+                  <div className="principalLine">
+                    <span>Principal left</span>
+                    <b>{money(p.outstanding)}</b>
+                  </div>
+                )}
                 <p className={d && d < today ? "late" : ""}>
                   {!d
                     ? "All EMIs paid"
@@ -336,10 +547,20 @@ export default function Loans({ loans, save, Modal, saving, error }) {
                     className="endDate"
                     onClick={() => open("Edit end date", l)}
                   >
-                    Ends {pretty(due(l, l.months - 1))}
+                    Ends {pretty(p.last.when)}
                     <span>Edit end date</span>
                   </button>
                 )}
+                <div className="planActions">
+                  <button onClick={() => open("Loan details", l)}>
+                    Loan details & schedule
+                  </button>
+                  {l.principal && d && (
+                    <button onClick={() => open("Payments & rates", l)}>
+                      Payments & rates
+                    </button>
+                  )}
+                </div>
                 <header>
                   <button
                     className="outline"
@@ -363,13 +584,21 @@ export default function Loans({ loans, save, Modal, saving, error }) {
           })}
       </div>
       {mode && (
-        <Modal title={mode} close={close}>
+        <Modal key={mode} title={mode} close={close}>
           {loan && (
             <p>
-              {loan.name} · {money(loan.amount)} per EMI
+              {loan.name} · {loan.lender || loan.type}
             </p>
           )}
-          {(mode === "Add loan" || mode === "Edit end date") && (
+          {mode === "Loan details" && (
+            <Breakdown loan={loan} open={open} highlight={focus?.n} />
+          )}
+          {mode === "Payments & rates" && (
+            <Adjust loan={loan} close={close} save={replace} saving={saving} />
+          )}
+          {(mode === "Add loan" ||
+            mode === "Edit loan" ||
+            mode === "Edit end date") && (
             <LoanForm
               loan={loan}
               today={today}
@@ -388,11 +617,21 @@ export default function Loans({ loans, save, Modal, saving, error }) {
             <form
               onSubmit={(e) => {
                 e.preventDefault();
-                update([...loan.payments, e.target.paidOn.value]);
+                update([
+                  ...loan.payments,
+                  new FormData(e.currentTarget).get("paidOn"),
+                ]);
               }}
             >
-              EMI {loan.payments.length + 1} of {loan.months} · Due{" "}
+              EMI {loan.payments.length + 1} of {plan.rows.length} · Due{" "}
               {pretty(next(loan))}
+              <h2>{money(plan.next.amount)}</h2>
+              {plan.next.extra > 0 && (
+                <p>
+                  Includes {money(plan.next.extra)} extra principal. Confirm the
+                  full amount only.
+                </p>
+              )}
               <label>
                 Payment date
                 <input
@@ -419,8 +658,16 @@ export default function Loans({ loans, save, Modal, saving, error }) {
           )}
           {mode === "Payment history" && (
             <>
-              <h2>{money(loan.payments.length * loan.amount)} paid</h2>
-              <p>{loan.months - loan.payments.length} EMIs remaining</p>
+              <h2>{money(plan.paid)} paid</h2>
+              <p>{plan.rows.length - loan.payments.length} EMIs remaining</p>
+              {loan.changes
+                ?.filter((c) => c.kind === "part")
+                .map((c, i) => (
+                  <header key={i}>
+                    Part-payment · {pretty(c.date)}
+                    <b>{money(c.value)}</b>
+                  </header>
+                ))}
               <div className="ledger">
                 {loan.payments
                   .map((p, i) => (
@@ -433,7 +680,7 @@ export default function Loans({ loans, save, Modal, saving, error }) {
                             : "Paid " + pretty(p)}
                         </small>
                       </div>
-                      <b>{money(loan.amount)}</b>
+                      <b>{money(plan.rows[i].amount)}</b>
                     </header>
                   ))
                   .reverse()}
@@ -445,10 +692,18 @@ export default function Loans({ loans, save, Modal, saving, error }) {
                 >
                   Delete loan
                 </button>
-                {!!loan.payments.length && (
-                  <button onClick={() => open("Undo last payment", loan)}>
-                    Undo last payment
+                {loan.changes?.some(
+                  (c) => c.kind === "part" && c.from === loan.payments.length,
+                ) ? (
+                  <button onClick={() => open("Payments & rates", loan)}>
+                    Manage part-payments
                   </button>
+                ) : (
+                  !!loan.payments.length && (
+                    <button onClick={() => open("Undo last payment", loan)}>
+                      Undo last payment
+                    </button>
+                  )
                 )}
               </header>
             </>

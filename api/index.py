@@ -348,7 +348,7 @@ def save(request: Request, update: Update, db=storage_dependency):
     row, etag = db.read(key)
     if (row["version"] if row else 1) != update.version:
         raise HTTPException(409)
-    data = update.model_dump(exclude_none=True)
+    data = update.model_dump(exclude_none=True, by_alias=True)
     data.setdefault("loans", (row or {}).get("loans", []))
     if (
         len(json.dumps(data, ensure_ascii=False, separators=(",", ":")).encode())

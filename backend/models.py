@@ -1,3 +1,4 @@
+import math
 import re
 from datetime import date
 from typing import Literal
@@ -70,10 +71,26 @@ class Entry(Model):
         return self
 
 
+class Change(Model):
+    kind: Literal["part", "once", "monthly", "rate"]
+    value: float = Field(ge=0, le=999999999, allow_inf_nan=False)
+    from_month: int = Field(alias="from", ge=0, le=600)
+    to: int | None = Field(default=None, ge=1, le=600)
+    term: int | None = Field(default=None, ge=1, le=600)
+    date: str | None = Field(default=None, pattern=r"^\d{4}-\d\d-\d\d$")
+
+
 class Loan(Model):
+    principal: float | None = Field(
+        default=None, ge=1, le=999999999, allow_inf_nan=False
+    )
+    rate: float | None = Field(default=None, ge=0, le=100, allow_inf_nan=False)
+    changes: list[Change] | None = Field(default=None, max_length=200)
+    lender: str | None = Field(default=None, max_length=80)
+    notes: str | None = Field(default=None, max_length=400)
     id: str = Field(pattern=r"^[a-zA-Z0-9_-]{1,64}$")
     name: str = Field(min_length=1, max_length=40)
-    type: Literal["Home", "Car", "Personal", "Mobile", "Education", "Other"]
+    type: Literal["Home", "Car", "Personal", "Mobile", "Education", "Business", "Other"]
     start: str = Field(pattern=r"^\d{4}-\d\d-\d\d$")
     amount: float = Field(ge=0.01, le=999999999, allow_inf_nan=False)
     end: str | None = Field(default=None, pattern=r"^\d{4}-\d\d-\d\d$")
@@ -92,12 +109,86 @@ class Loan(Model):
                 raise ValueError("Final date must match loan term")
         if len(self.payments) > self.months or round(self.amount, 2) != self.amount:
             raise ValueError("Invalid term or amount")
+        if (self.principal is None) != (self.rate is None) or (
+            self.changes and self.principal is None
+        ):
+            raise ValueError("Principal and rate required together")
+        if any(round(v, 2) != v for v in (self.principal or 0, self.rate or 0)):
+            raise ValueError("Invalid precision")
+        seen = set()
+        for item in self.changes or []:
+            k, n = item.kind, item.from_month
+            if (
+                round(item.value, 2) != item.value
+                or (k != "rate" and not item.value)
+                or (k == "rate" and item.value > 100)
+            ):
+                raise ValueError("Invalid adjustment")
+            if k == "part":
+                if not item.date or n > len(self.payments):
+                    raise ValueError("Invalid payment position")
+                Entry.calendar_date(item.date)
+            elif not 1 <= n <= self.months:
+                raise ValueError("Invalid month")
+            if item.to is not None and (
+                k != "monthly" or not n <= item.to <= self.months
+            ):
+                raise ValueError("Invalid range")
+            if item.term is not None and (k != "rate" or item.term < n):
+                raise ValueError("Invalid term")
+            if k in ("rate", "once") and (k, n) in seen:
+                raise ValueError("Duplicate event")
+            seen.add((k, n))
+        if self.principal is not None:
+            self.validate_balance()
         for payment in self.payments:
             if payment != "imported":
                 if not re.fullmatch(r"\d{4}-\d\d-\d\d", payment):
                     raise ValueError("Invalid payment")
                 Entry.calendar_date(payment)
         return self
+
+    def validate_balance(self):
+        """Validate paise balances for the paid portion and its next EMI."""
+        balance = round(self.principal * 100)
+        regular = round(self.amount * 100)
+        rate = self.rate
+        parts, changes, additions = {}, {}, {}
+        for rule in self.changes or []:
+            n = rule.from_month
+            if rule.kind == "part":
+                parts[n] = parts.get(n, 0) + round(rule.value * 100)
+            elif rule.kind == "rate":
+                changes[n] = rule
+            else:
+                end = n if rule.kind == "once" else rule.to or self.months
+                addition = round(rule.value * 100)
+                additions[n] = additions.get(n, 0) + addition
+                additions[end + 1] = additions.get(end + 1, 0) - addition
+        extra = 0
+        for i in range(len(self.payments) + 1):
+            balance -= parts.get(i, 0)
+            if balance < 0 or (not balance and i < len(self.payments)):
+                raise ValueError("Payment exceeds balance")
+            if not balance or i == self.months:
+                break
+            n = i + 1
+            if n in changes:
+                rule = changes[n]
+                rate = rule.value
+                r = rate / 1200
+                remaining = (rule.term or self.months) - i
+                factor = (
+                    r / -math.expm1(-remaining * math.log1p(r)) if r else 1 / remaining
+                )
+                regular = max(1, math.floor(balance * factor + 0.5))
+            interest = (balance * round(rate * 100) + 60000) // 120000
+            if n < self.months and regular < interest:
+                raise ValueError("Insufficient instalment")
+            extra += additions.get(n, 0)
+            balance = (
+                max(0, balance + interest - regular - extra) if n < self.months else 0
+            )
 
 
 class Update(Model):

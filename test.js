@@ -69,7 +69,7 @@ import { termMonths } from "./loans.js";
 for (const n of [3, 6, 9])
   assert.equal(termMonths("2026-12-31", 12, n), 12 + n);
 const dated = {
-  ...loans[0],
+  ...loans[2],
   payments: ["imported"],
   start: "2027-12-31",
   end: "2028-03-15",
@@ -82,3 +82,74 @@ assert.equal(due(dated, 3), "2028-03-15");
 assert(!validLoans([{ ...dated, end: "2028-04-01" }]));
 assert(!validLoans([{ ...dated, end: "2028-03-32" }]));
 assert(!validLoans([{ ...dated, months: 1, end: "2027-12-12" }]));
+
+import { emi, projection, loanEvents } from "./loans.js";
+assert.equal(emi(100000, 12, 12), 8884.88);
+assert.equal(emi(12000, 0, 12), 1000);
+const home = {
+  ...loans[0],
+  start: "2027-01-31",
+  principal: 100000,
+  months: 12,
+  rate: 12,
+  amount: 8884.88,
+  payments: ["2027-01-31"],
+  changes: [],
+};
+const base = projection(home);
+assert.equal(base.outstanding, 92115.12);
+assert.equal(base.interestPaid, 1000);
+assert.equal(base.totalInterest, 6618.53);
+assert.equal(base.last.balance, 0);
+assert.equal(base.rows[1].when, "2027-02-28");
+const accelerated = {
+  ...home,
+  changes: [
+    { kind: "part", from: 1, value: 12000, date: "2027-02-01" },
+    { kind: "monthly", from: 2, to: 3, value: 1000 },
+    { kind: "once", from: 2, value: 500 },
+  ],
+};
+const fast = projection(accelerated);
+assert.equal(fast.paid, 20884.88);
+assert.equal(fast.outstanding, 80115.12);
+assert.equal(fast.next.amount, 10384.88);
+assert.equal(fast.rows[2].extra, 1000);
+assert.equal(fast.rows[3].extra, 0);
+assert(fast.rows.length < 12);
+assert(fast.totalInterest < base.totalInterest);
+assert.equal(
+  Math.round((fast.paid + fast.left - fast.totalInterest) * 100),
+  10000000,
+);
+const floating = projection({
+  ...accelerated,
+  changes: [
+    ...accelerated.changes,
+    { kind: "rate", from: 4, value: 8, term: 12 },
+  ],
+});
+assert.equal(floating.rows[2].rate, 12);
+assert.equal(floating.rows[3].rate, 8);
+assert.equal(floating.rows[3].amount, emi(floating.rows[2].balance, 8, 9));
+assert.equal(floating.last.balance, 0);
+assert.equal(
+  projection({
+    ...home,
+    changes: [{ kind: "part", from: 1, value: base.outstanding }],
+  }).next,
+  undefined,
+);
+assert.throws(() =>
+  projection({ ...home, changes: [{ kind: "part", from: 1, value: 100000 }] }),
+);
+const calendarEntries = loanEvents(
+  [accelerated],
+  date("2027-01-01"),
+  date("2027-02-28"),
+);
+assert.equal(calendarEntries.length, 2);
+assert(calendarEntries[0].paidOn);
+assert.equal(calendarEntries[1].price, fast.next.amount);
+assert(calendar(calendarEntries, false, 0).includes(" EMI "));
+assert(!calendar(calendarEntries, true, 0).includes(home.name));

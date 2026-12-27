@@ -442,3 +442,56 @@ def test_signup_failure(fixture, outbox, monkeypatch):
     )
     assert res.status_code == 201 and res.headers["X-Welcome-Status"] == "failed"
     assert a.get("/api/account").status_code == 200
+
+
+def test_finance_roundtrip(fixture):
+    a, b, _ = fixture
+    auth(a)
+    auth(b, handle="other")
+    loan = {
+        "id": "x",
+        "type": "Business",
+        "name": "Loan",
+        "start": "2025-04-01",
+        "months": 12,
+        "payments": ["imported"],
+        "amount": 8884.88,
+        "rate": 12,
+        "principal": 100000,
+        "notes": "Business expansion",
+        "lender": "Bank",
+        "changes": [
+            {"kind": "part", "from": 1, "date": "2025-04-15", "value": 5000},
+            {"kind": "once", "from": 2, "value": 400},
+            {"kind": "monthly", "from": 2, "to": 4, "value": 1000},
+            {"kind": "rate", "from": 5, "value": 9, "term": 12},
+        ],
+    }
+
+    def save(record):
+        return a.put(
+            "/api/account", json={"version": 1, "loans": [record], "items": []}
+        ).status_code
+
+    for change in [
+        {"kind": "part", "from": 2, "date": "2025-04-15", "value": 1},
+        {"kind": "monthly", "from": 3, "to": 1, "value": 99},
+        {"kind": "rate", "from": 4, "value": -1},
+        loan["changes"][3],
+    ]:
+        assert save({**loan, "changes": [*loan["changes"], change]}) == 400
+    assert save({**loan, "amount": 10}) == 400
+    assert (
+        save(
+            {
+                **loan,
+                "changes": [
+                    {"kind": "part", "from": 1, "date": "2025-04-15", "value": 99000}
+                ],
+            }
+        )
+        == 400
+    )
+    assert save(loan) == 200
+    assert a.get("/api/account").json()["loans"] == [loan]
+    assert b.get("/api/account").json()["loans"] == []

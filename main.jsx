@@ -1,6 +1,6 @@
 import { Recovery } from "./Email";
 import Loans from "./Loans";
-import { sampleLoans } from "./loans";
+import { sampleLoans, loanEvents } from "./loans";
 import { Landmark } from "lucide-react";
 import { Appearance, ThemeControls } from "./Appearance";
 import { Login, SignOut } from "./Login";
@@ -132,8 +132,29 @@ function App({ user, persist }) {
   ];
   const matches = useMatches(user.demo ? empty : items);
   const filtered = items.filter((s) => !account || s.account === account);
-  const current = events(filtered, m, offset(month(m, 1), -1)),
-    next = events(filtered, today, offset(today, 29));
+  const [focus, setFocus] = state(null),
+    [scope, setScope] = state("All"),
+    [exportEMI, setExportEMI] = state(false);
+  const include = scope !== "Subscriptions";
+  const schedule = React.useMemo(
+    () =>
+      loanEvents(
+        user.loans ?? [],
+        m < today ? m : today,
+        month(m, 1) > month(today, 13) ? month(m, 1) : month(today, 13),
+      ),
+    [user.loans, m],
+  );
+  function combined(start, end) {
+    const charges = scope === "EMIs" ? [] : events(filtered, start, end);
+    return [
+      ...(include ? schedule.filter((r) => r.d >= start && r.d <= end) : []),
+      ...charges,
+    ].sort((a, b) => a.d - b.d);
+  }
+  const current = combined(m, offset(month(m, 1), -1)),
+    next = combined(today, offset(today, 29)).filter((r) => !r.paidOn);
+  const unpaid = current.filter((r) => !r.paidOn);
   const future = events(
     filtered,
     today,
@@ -142,6 +163,17 @@ function App({ user, persist }) {
       Math.min(today.getDate(), offset(month(today, 13), -1).getDate()) - 2,
     ),
   );
+  const exportRows = exportEMI
+    ? [
+        ...future,
+        ...schedule.filter(
+          (r) =>
+            !r.paidOn &&
+            r.d >= today &&
+            r.d < month(today, 12).setDate(today.getDate()),
+        ),
+      ]
+    : future;
   const renewals = filtered
     .map(
       (s) =>
@@ -152,6 +184,17 @@ function App({ user, persist }) {
     )
     .sort((a, b) => a.d - b.d);
   function open(s, when = today) {
+    if (s?.loanId) {
+      show("");
+      setFocus(s);
+      if (location.protocol !== "file:") {
+        const u = new URL(location.href);
+        u.searchParams.set("tab", "emi");
+        history.replaceState(null, "", u);
+      }
+      go(3);
+      return;
+    }
     edit(
       s || {
         name: "",
@@ -197,7 +240,7 @@ function App({ user, persist }) {
   }
   function exportFile() {
     const url = URL.createObjectURL(
-      new Blob([calendar(future, privacy, alarm)], {
+      new Blob([calendar(exportRows, privacy, alarm)], {
         type: "text/calendar;charset=utf-8",
       }),
     );
@@ -208,11 +251,23 @@ function App({ user, persist }) {
     setTimeout(() => URL.revokeObjectURL(url), 5000);
     close();
   }
+  function iconFor(r) {
+    return r.loanId ? (
+      <i
+        title={r.name + " · " + r.account}
+        className={"logo emiIcon" + (r.paidOn ? " settled" : "")}
+      >
+        {r.paidOn ? <Check /> : <Landmark />}
+      </i>
+    ) : (
+      <Logo name={r.name} icon={r.icon || matches[r.name]} />
+    );
+  }
   function list(rows, detail = false) {
     return rows.length ? (
       rows.map((r) => (
         <button className="row" key={r.id + iso(r.d)} onClick={() => open(r)}>
-          <Logo name={r.name} icon={r.icon || matches[r.name]} />
+          {iconFor(r)}
           <span>
             <strong>{r.name}</strong>
             <small>
@@ -231,7 +286,7 @@ function App({ user, persist }) {
         </button>
       ))
     ) : (
-      <p>No renewals here.</p>
+      <p>No payments here.</p>
     );
   }
   const first = offset(m, -((m.getDay() + 6) % 7)),
@@ -257,6 +312,7 @@ function App({ user, persist }) {
                   key={t}
                   className={tab === i ? "active" : ""}
                   onClick={() => {
+                    setFocus(null);
                     go(i);
                     const u = new URL(location.href);
                     if (i === 3) u.searchParams.set("tab", "emi");
@@ -313,6 +369,8 @@ function App({ user, persist }) {
         )}
         {tab === 3 ? (
           <Loans
+            focus={focus}
+            clearFocus={() => setFocus(null)}
             loans={user.loans ?? []}
             saving={saving}
             error={error}
@@ -325,11 +383,9 @@ function App({ user, persist }) {
             <header className="top">
               <h1>
                 {
-                  [
-                    "Subscription calendar",
-                    "Subscriptions",
-                    "Spending insights",
-                  ][tab]
+                  ["Payment calendar", "Subscriptions", "Spending insights"][
+                    tab
+                  ]
                 }
               </h1>
               <div>
@@ -380,10 +436,11 @@ function App({ user, persist }) {
                     <Coins period={iso(m)} enabled={motion} />
                     <div>
                       Due in {fmt(m, { month: "long" })}
-                      <h1>{money(total(current))}</h1>
+                      <h1>{money(total(unpaid))}</h1>
                     </div>
                     <span>
-                      {current.length} renewal{current.length === 1 ? "" : "s"}
+                      {unpaid.length} payment{unpaid.length === 1 ? "" : "s"} ·{" "}
+                      {unpaid.filter((r) => r.loanId).length} EMIs
                     </span>
                   </div>
                   <header className="month">
@@ -409,6 +466,29 @@ function App({ user, persist }) {
                       </button>
                     </div>
                   </header>
+                  <div className="paymentScope">
+                    {["All", "Subscriptions", "EMIs"].map((t) => (
+                      <button
+                        key={t}
+                        aria-pressed={scope === t}
+                        onClick={() => setScope(t)}
+                      >
+                        {t === "EMIs" && <Landmark />}
+                        {t}
+                      </button>
+                    ))}
+                    {include && (
+                      <small>
+                        EMIs · {money(total(unpaid.filter((r) => r.loanId)))}
+                      </small>
+                    )}
+                  </div>
+                  {include && account && (
+                    <small className="loanHint">
+                      The account filter applies to subscriptions. All loans are
+                      shown.
+                    </small>
+                  )}
                   <div className="grid" key={iso(m)}>
                     {"Mon Tue Wed Thu Fri Sat Sun".split(" ").map((d) => (
                       <small key={d}>{d}</small>
@@ -424,11 +504,21 @@ function App({ user, persist }) {
                             off ? "off" : iso(d) === iso(today) ? "today" : ""
                           }
                           aria-label={
-                            iso(d) + " " + rows.map((r) => r.name).join(", ")
+                            iso(d) +
+                            " " +
+                            rows
+                              .map(
+                                (r) =>
+                                  r.name + (r.loanId ? " " + r.account : ""),
+                              )
+                              .join(", ")
                           }
                           onClick={() => {
                             if (off) view(month(d));
-                            else if (!rows.length) open(null, d);
+                            else if (!rows.length && scope === "EMIs") {
+                              go(3);
+                              setFocus(null);
+                            } else if (!rows.length) open(null, d);
                             else if (rows.length === 1) open(rows[0]);
                             else {
                               pick(d);
@@ -439,11 +529,9 @@ function App({ user, persist }) {
                           <span>{d.getDate()}</span>
                           <div>
                             {rows.slice(0, 2).map((r) => (
-                              <Logo
-                                key={r.id}
-                                name={r.name}
-                                icon={r.icon || matches[r.name]}
-                              />
+                              <React.Fragment key={r.id}>
+                                {iconFor(r)}
+                              </React.Fragment>
                             ))}
                             {rows.length > 2 && (
                               <small>+{rows.length - 2}</small>
@@ -717,10 +805,18 @@ function App({ user, persist }) {
           {modal === "export" && (
             <>
               <p>
-                {account || "All accounts"} · {future.length} renewals over the
-                next 12 months. Import the file once into Apple Calendar, Google
-                Calendar or Outlook. Changes won’t sync automatically.
+                {account || "All accounts"} · {exportRows.length} payments over
+                the next 12 months. Import the file once into Apple Calendar,
+                Google Calendar or Outlook. Changes won’t sync automatically.
               </p>
+              <label>
+                <input
+                  type="checkbox"
+                  checked={exportEMI}
+                  onChange={(e) => setExportEMI(e.target.checked)}
+                />{" "}
+                Include unpaid EMIs from all loans
+              </label>
               {filtered.some((i) => i.id.startsWith("demo")) && (
                 <p>
                   Includes sample data. Remove it in Settings before importing

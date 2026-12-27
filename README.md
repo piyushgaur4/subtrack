@@ -6,7 +6,13 @@ Manage recurring subscriptions and mobile recharges across account labels. The c
 
 ## EMI tracker
 
-Sign in and open EMIs, or [try sample loans](https://subtrack-seven-hazel.vercel.app/?demo=1&tab=emi). Add a fixed monthly EMI, first due date, term and number already paid. Imported payments have no assumed transaction date. Mark the next payment manually and use History to review or undo the latest payment. The amount left includes interest. The tracker does not contact banks, move money or export loan details to subscription calendars.
+[Try the sample loans](https://subtrack-seven-hazel.vercel.app/?demo=1&tab=emi) or open the payment calendar. Purple bank icons show EMIs and checks indicate paid instalments. Only unpaid EMIs count toward upcoming totals. Account labels filter subscriptions. Calendar file export includes loan payments only when selected.
+
+Choose **Calculate EMI** to enter the original principal and annual nominal rate. The monthly reducing-balance calculation rounds to paise and adjusts the last payment for rounding. The first EMI is one interest period after disbursement. Payment dates and custom final dates do not change accrual. Fees, daily accrual and penalties are excluded. The schedule is an estimate. Fixed EMI records keep their history. To add the breakdown, open Loan details & schedule → Edit loan and enter the original terms.
+
+Under **Payments & rates**, preview a change, then save it. A part-payment reduces principal after the latest recorded EMI, before the next interest accrual. A one-time or recurring add-on increases the planned payment and reduces term. Mark an EMI paid only after paying the entire scheduled amount including its add-ons. The final instalment is capped at payoff. Rate changes recalculate the EMI over the remaining contractual months. Interest savings compare with the same rate timeline without extras. Recorded adjustments are locked once later EMIs have been paid. Undo later payments first to correct them.
+
+Loans are private to each account. No external financial account is connected, no historical data is imported from another project and no money is transferred.
 
 ## Architecture
 

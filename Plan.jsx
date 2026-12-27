@@ -1,0 +1,382 @@
+import React, { useState } from "react";
+import { projection, due } from "./loans";
+import { money, date, iso } from "./model";
+const when = (d) =>
+  date(d).toLocaleDateString("en-IN", {
+    day: "numeric",
+    month: "short",
+    year: "numeric",
+  });
+const titles = {
+  part: "Part-payment made",
+  once: "One-time add-on",
+  monthly: "Recurring add-on",
+  rate: "Interest rate change",
+};
+export function Breakdown({ loan, highlight, open }) {
+  const plan = projection(loan),
+    base = projection(loan, true);
+  const saved = Math.max(0, base.totalInterest - plan.totalInterest);
+  const [filter, select] = useState("all");
+  const rows = plan.rows.filter(
+    (r) => filter === "all" || (filter === "paid" ? r.paidOn : !r.paidOn),
+  );
+  return (
+    <>
+      {loan.lender && <strong>{loan.lender}</strong>}
+      {loan.notes && <p>{loan.notes}</p>}
+      {loan.principal ? (
+        <>
+          <div className="figures">
+            {[
+              ["Outstanding principal", plan.outstanding],
+              ["Principal repaid", loan.principal - plan.outstanding],
+              ["Interest paid", plan.interestPaid],
+              ["Projected interest", plan.totalInterest],
+              ["Total repayment", plan.paid + plan.left],
+              ["Est. interest saved", saved],
+            ].map(([title, value]) => (
+              <div key={title}>
+                <small>{title}</small>
+                <b>{money(value)}</b>
+              </div>
+            ))}
+          </div>
+          <p className="how">
+            Original {money(loan.principal)} · {loan.rate}% p.a. · {loan.months}{" "}
+            months
+            <br />
+            Monthly reducing balance. Savings compare the same rate changes
+            without extra payments. Fees and daily interest excluded.
+          </p>
+          {plan.rows.length < loan.months && (
+            <b>
+              {loan.months - plan.rows.length} months earlier than the original
+              term
+            </b>
+          )}
+        </>
+      ) : (
+        <p>
+          Fixed EMI. Add the original principal and annual rate to estimate the
+          interest breakdown.
+        </p>
+      )}
+      <div className="planActions">
+        {!!plan.next && loan.principal && (
+          <button
+            className="primary"
+            onClick={() => open("Payments & rates", loan)}
+          >
+            Payments & rates
+          </button>
+        )}
+        <button className="outline" onClick={() => open("Edit loan", loan)}>
+          Edit loan
+        </button>
+        {plan.next && (
+          <button
+            className="outline"
+            onClick={() => open("Record payment", loan)}
+          >
+            Record EMI #{plan.next.n} · {money(plan.next.amount)}
+          </button>
+        )}
+      </div>
+      <header>
+        <h2>Repayment schedule</h2>
+        <select
+          aria-label="Show instalments"
+          value={filter}
+          onChange={(e) => select(e.target.value)}
+        >
+          {["all", "unpaid", "paid"].map((v) => (
+            <option key={v} value={v}>
+              {v[0].toUpperCase() + v.slice(1)}
+            </option>
+          ))}
+        </select>
+      </header>
+      <div className="instalments">
+        {rows.map((r) => (
+          <div
+            key={r.n}
+            className={highlight === r.n ? "focusRow" : ""}
+            ref={(el) => {
+              if (el && highlight === r.n)
+                el.parentElement.scrollTop = el.offsetTop;
+            }}
+          >
+            <header>
+              <b>
+                #{r.n} · {when(r.when)}
+              </b>
+              <b>{money(r.amount)}</b>
+            </header>
+            <small>
+              {r.paidOn
+                ? "Paid" + (r.paidOn === "imported" ? "" : " " + when(r.paidOn))
+                : r.when < iso(new Date())
+                  ? "Overdue"
+                  : "Scheduled"}
+              {loan.principal && " · " + r.rate + "% p.a."}
+            </small>
+            {loan.principal && (
+              <>
+                <header>
+                  <span>Principal</span>
+                  {money(r.principal)}
+                </header>
+                <header>
+                  <span>Interest</span>
+                  {money(r.interest)}
+                </header>
+                {r.extra > 0 && (
+                  <header>
+                    <span>Included add-on</span>
+                    {money(r.extra)}
+                  </header>
+                )}
+                <header>
+                  <span>Balance after EMI</span>
+                  {money(r.balance)}
+                </header>
+              </>
+            )}
+          </div>
+        ))}
+        {!rows.length && <p>No instalments here.</p>}
+      </div>
+      {plan.parts > 0 && (
+        <p className="how">
+          Separate part-payments of {money(plan.parts)} are applied between
+          instalments.
+        </p>
+      )}
+    </>
+  );
+}
+export function Adjust({ loan, save, saving, close }) {
+  const paid = loan.payments.length,
+    original = projection(loan);
+  const [list, setList] = useState(loan.changes || []),
+    [edit, select] = useState(-1),
+    [kind, pick] = useState("part"),
+    [error, warn] = useState("");
+  const item = list[edit];
+  const plan = projection({ ...loan, changes: list });
+  const today = iso(new Date());
+  function apply(next) {
+    try {
+      const p = projection({ ...loan, changes: next });
+      if (
+        next.some(
+          (c) =>
+            c.kind !== "part" && c.from > p.rows.length && !list.includes(c),
+        )
+      )
+        throw Error(
+          "An adjustment starts after payoff. Remove or move it first.",
+        );
+      setList(next);
+      warn("");
+      select(-1);
+      return true;
+    } catch (e) {
+      warn(e.message);
+      return false;
+    }
+  }
+  function add(e) {
+    e.preventDefault();
+    const f = Object.fromEntries(new FormData(e.target)),
+      value = +f.value;
+    const row = { kind, from: kind === "part" ? paid : +f.from, value };
+    if (kind === "part") row.date = f.date;
+    if (kind === "monthly" && f.to) row.to = +f.to;
+    if (kind === "rate") row.term = loan.months;
+    if (row.to && row.to < row.from)
+      return warn("End month must follow the start month.");
+    if (
+      ["rate", "once"].includes(kind) &&
+      list.some((x, i) => i !== edit && x.kind === kind && x.from === row.from)
+    )
+      return warn("Edit the existing entry for this month.");
+    const next = list.slice();
+    next[edit < 0 ? list.length : edit] = row;
+    if (apply(next)) e.target.reset();
+  }
+  const dates = Array.from(
+    { length: loan.months - paid },
+    (_, i) => paid + i + 1,
+  ).map((n) => (
+    <option key={n} value={n}>
+      #{n} · {when(due(loan, n - 1))}
+    </option>
+  ));
+  return (
+    <>
+      <div className="termPreview">
+        <b>Principal left · {money(plan.outstanding)}</b>
+        <span>
+          {plan.next
+            ? "Projected final EMI · " + when(plan.last.when)
+            : "Paid in full"}
+        </span>
+        <span>Projected interest · {money(plan.totalInterest)}</span>
+        {list !== loan.changes && (
+          <span>
+            Interest change ·{" "}
+            {money(plan.totalInterest - original.totalInterest)}
+          </span>
+        )}
+      </div>
+      {list.map((c, i) => {
+        const locked = c.kind === "part" ? c.from < paid : c.from <= paid;
+        return (
+          <div className="adjustRow" key={i}>
+            <b>
+              {titles[c.kind]} ·{" "}
+              {c.kind === "rate" ? c.value + "%" : money(c.value)}
+            </b>
+            <small>
+              {c.kind === "part"
+                ? when(c.date)
+                : "EMI #" +
+                  c.from +
+                  (c.kind === "monthly" ? " – " + (c.to || "payoff") : "")}
+            </small>
+            {!locked ? (
+              <header>
+                <button
+                  disabled={saving}
+                  onClick={() => {
+                    pick(c.kind);
+                    select(i);
+                    warn("");
+                  }}
+                >
+                  Edit
+                </button>
+                <button
+                  disabled={saving}
+                  className="danger"
+                  onClick={() => apply(list.filter((_, j) => j !== i))}
+                >
+                  Remove
+                </button>
+              </header>
+            ) : c.kind === "monthly" && (!c.to || c.to > paid) ? (
+              <button
+                onClick={() =>
+                  apply(list.map((v, j) => (j === i ? { ...v, to: paid } : v)))
+                }
+              >
+                Stop after last paid EMI
+              </button>
+            ) : (
+              <small>Recorded in history</small>
+            )}
+          </div>
+        );
+      })}
+      {plan.next && (
+        <form key={kind + ":" + edit + ":" + list.length} onSubmit={add}>
+          <label>
+            Adjustment
+            <select
+              value={kind}
+              onChange={(e) => {
+                pick(e.target.value);
+                select(-1);
+                warn("");
+              }}
+            >
+              {Object.keys(titles).map((k) => (
+                <option key={k} value={k}>
+                  {titles[k]}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label>
+            {kind === "rate" ? "New annual rate (%)" : "Amount (₹)"}
+            <input
+              name="value"
+              type="number"
+              min={kind === "rate" ? 0 : 0.01}
+              max={kind === "rate" ? 100 : 999999999}
+              required
+              step=".01"
+              defaultValue={item?.value}
+            />
+          </label>
+          {kind === "part" ? (
+            <label>
+              Payment date
+              <input
+                type="date"
+                name="date"
+                required
+                min={
+                  paid && loan.payments.at(-1) !== "imported"
+                    ? loan.payments.at(-1)
+                    : "1900-01-01"
+                }
+                max={today}
+                defaultValue={item?.date || today}
+              />
+            </label>
+          ) : (
+            <label>
+              {kind === "rate" ? "Effective from" : "Apply from"}
+              <select name="from" defaultValue={item?.from}>
+                {dates}
+              </select>
+            </label>
+          )}
+          {kind === "monthly" && (
+            <label>
+              Through
+              <select name="to" defaultValue={item?.to || ""}>
+                <option value="">Until payoff</option>
+                {dates}
+              </select>
+            </label>
+          )}
+          <p className="how">
+            {kind === "part"
+              ? "Reduces principal now, after the last recorded EMI and before the next interest calculation."
+              : kind === "rate"
+                ? "Recalculates EMI over the remaining contractual term."
+                : "Added to the EMI on its due date. Counted as paid when you mark that EMI paid. The final payment is capped at payoff."}
+          </p>
+          <button
+            className="outline"
+            disabled={saving || (list.length >= 200 && edit < 0)}
+          >
+            {edit >= 0 ? "Update preview" : "Add to preview"}
+          </button>
+        </form>
+      )}
+      {error && <p role="alert">{error}</p>}
+      {list.some((c) => c.kind !== "part" && c.from > plan.rows.length) && (
+        <p>Changes after the projected payoff date have no effect.</p>
+      )}
+      <header className="savePlan">
+        <button onClick={close}>Cancel</button>
+        <button
+          className="primary"
+          disabled={
+            saving ||
+            edit >= 0 ||
+            JSON.stringify(list) === JSON.stringify(loan.changes || [])
+          }
+          onClick={() => save({ ...loan, changes: list })}
+        >
+          Save changes
+        </button>
+      </header>
+    </>
+  );
+}

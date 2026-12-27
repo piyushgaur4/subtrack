@@ -97,7 +97,9 @@ export function calendar(rows, privacy, alarm) {
   for (const r of rows) {
     const title = privacy
       ? "Personal renewal"
-      : r.name.replace(/[\\,;]/g, "\\$&") + " renewal · ₹" + r.price;
+      : r.name.replace(/[\\,;]/g, "\\$&") +
+        (r.loanId ? " EMI · ₹" : " renewal · ₹") +
+        r.price;
     lines.push(
       "BEGIN:VEVENT",
       "UID:" + r.id + "-" + compact(r.d) + "@subtrack",
