@@ -192,6 +192,7 @@ class Loan(Model):
 
 
 class Update(Model):
+    accountKey: str | None = Field(default=None, max_length=64, exclude=True)
     loans: list[Loan] | None = Field(default=None, max_length=100)
     version: int = Field(ge=1)
     items: list[Entry] = Field(max_length=500)

@@ -1,3 +1,4 @@
+import { persistAccount } from "./sync.js";
 import { ThemeControls } from "./Appearance";
 import Password from "./Password";
 import React, { useEffect, useState } from "react";
@@ -88,24 +89,7 @@ export function Login({ App }) {
       throw Error(
         "Check amounts, dates and image sizes. Limit is 500 entries or 2 MB.",
       );
-    const res = await fetch("/api/account", {
-      method: "PUT",
-      headers: { "Content-Type": "application/json", "X-SubTrack": "1" },
-      body: JSON.stringify({ items, loans, version: user.version }),
-    });
-    if (res.status === 401) {
-      assign(null);
-      change("login");
-      throw Error("Please sign in again.");
-    }
-    if (res.status === 409)
-      throw Error(
-        "Another tab or device saved changes. Reload before editing again.",
-      );
-    if (!res.ok) throw Error("Could not save your changes. Please retry.");
-    const { version } = await res.json();
-    if (!version) throw Error("Could not confirm save. Reload to check.");
-    assign({ ...user, version, items, loans });
+    assign(await persistAccount(user, { items, loans }));
   }
   if (user && status === "ready") return <App user={user} persist={save} />;
   return (

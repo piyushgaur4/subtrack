@@ -330,6 +330,7 @@ def account(request: Request, db=storage_dependency):
     user = user_for(request, db)
     row, _ = db.read(path("accounts", user["id"]))
     return {
+        "accountKey": digest("account:" + user["id"]),
         "local": user["id"].startswith("local:"),
         "verifiedEmail": user.get("verifiedEmail"),
         "mailEnabled": mail.enabled(),
@@ -344,10 +345,14 @@ def account(request: Request, db=storage_dependency):
 @app.put("/api/account")
 def save(request: Request, update: Update, db=storage_dependency):
     user = user_for(request, db)
+    if update.accountKey is not None and update.accountKey != digest(
+        "account:" + user["id"]
+    ):
+        raise HTTPException(403)
     key = path("accounts", user["id"])
     row, etag = db.read(key)
     if (row["version"] if row else 1) != update.version:
-        raise HTTPException(409)
+        raise HTTPException(409, "Account version changed")
     data = update.model_dump(exclude_none=True, by_alias=True)
     data.setdefault("loans", (row or {}).get("loans", []))
     if (
@@ -357,7 +362,7 @@ def save(request: Request, update: Update, db=storage_dependency):
         raise HTTPException(413)
     data["version"] += 1
     if not db.save(key, data, etag):
-        raise HTTPException(409)
+        raise HTTPException(409, "Conditional write conflict")
     return {"version": data["version"]}
 
 

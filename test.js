@@ -153,3 +153,66 @@ assert(calendarEntries[0].paidOn);
 assert.equal(calendarEntries[1].price, fast.next.amount);
 assert(calendar(calendarEntries, false, 0).includes(" EMI "));
 assert(!calendar(calendarEntries, true, 0).includes(home.name));
+
+import { mergeAccount, persistAccount } from "./sync.js";
+const screenshotLoan = {
+  id: "mortgage",
+  name: "Home loan",
+  type: "Home",
+  start: "2025-05-05",
+  principal: 6000000,
+  rate: 8.45,
+  amount: emi(6000000, 8.45, 180),
+  months: 180,
+  payments: [],
+  changes: [],
+};
+const scheduleCheck = projection(screenshotLoan);
+assert.equal(screenshotLoan.amount, 58908.65);
+assert.equal(scheduleCheck.totalInterest, 4603558.45);
+assert.equal(scheduleCheck.last.when, "2040-04-05");
+assert(validLoans([screenshotLoan]));
+const prior = { version: 1, accountKey: "owner", items: null, loans: [] };
+const latest = { ...prior, version: 2, items: [item], loans: [home] };
+const draft = { items: [], loans: [screenshotLoan] };
+const pending = [
+  { status: 409 },
+  { status: 200, ok: true, json: async () => latest },
+  { ok: true, status: 200, json: async () => ({ version: 3 }) },
+];
+const requests = [];
+const saved = await persistAccount(prior, draft, async (url, options) => {
+  requests.push(options);
+  return pending.shift();
+});
+assert.deepEqual(saved, {
+  ...latest,
+  loans: [home, screenshotLoan],
+  version: 3,
+});
+assert.equal(JSON.parse(requests[2].body).version, 2);
+assert.throws(
+  () => mergeAccount(prior, draft, { ...latest, accountKey: "wrong" }),
+  /changed/,
+);
+assert.throws(
+  () =>
+    mergeAccount(
+      latest,
+      { items: [item], loans: [{ ...home, name: "Edited" }] },
+      { ...latest, loans: [] },
+    ),
+  /loan changed/,
+);
+assert.deepEqual(mergeAccount(latest, { items: [], loans: [home] }, saved), {
+  items: [],
+  loans: [home, screenshotLoan],
+});
+assert.deepEqual(
+  await persistAccount(prior, draft, async (url, options) =>
+    options.method === "PUT"
+      ? { status: 409 }
+      : { ok: true, json: async () => saved },
+  ),
+  saved,
+);

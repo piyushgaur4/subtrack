@@ -29,6 +29,7 @@ const pretty = (s) =>
     year: "numeric",
   });
 function LoanForm({ loan, today, close, saving, commit }) {
+  const [draftId] = useState(() => loan?.id ?? crypto.randomUUID());
   const [start, setStart] = useState(loan?.start || due({ start: today }, 1)),
     [paid, setPaid] = useState(String(loan?.payments.length ?? 0)),
     [choice, choose] = useState(loan?.end ? "date" : "total"),
@@ -134,7 +135,7 @@ function LoanForm({ loan, today, close, saving, commit }) {
     const form = new FormData(e.currentTarget);
     const updated = {
       ...(loan || {
-        id: crypto.randomUUID(),
+        id: draftId,
         payments: Array(+paid).fill("imported"),
       }),
       ...schedule,

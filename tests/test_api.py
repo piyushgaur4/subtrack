@@ -495,3 +495,30 @@ def test_finance_roundtrip(fixture):
     assert save(loan) == 200
     assert a.get("/api/account").json()["loans"] == [loan]
     assert b.get("/api/account").json()["loans"] == []
+
+
+def test_home_loan_save_and_account_switch(fixture):
+    a, b, _ = fixture
+    auth(a)
+    auth(b, handle="other")
+    key = a.get("/api/account").json()["accountKey"]
+    loan = {
+        "id": "mortgage",
+        "name": "Home loan",
+        "type": "Home",
+        "start": "2025-05-05",
+        "principal": 6000000,
+        "rate": 8.45,
+        "amount": 58908.65,
+        "months": 180,
+        "payments": [],
+        "changes": [],
+        "lender": "",
+        "notes": "",
+    }
+    data = {"version": 1, "items": [], "loans": [loan], "accountKey": key}
+    assert b.put("/api/account", json=data).status_code == 403
+    assert a.put("/api/account", json=data).status_code == 200
+    assert a.get("/api/account").json()["loans"] == [loan]
+    assert a.put("/api/account", json=data).status_code == 409
+    assert b.get("/api/account").json()["loans"] == []
