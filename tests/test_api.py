@@ -121,12 +121,15 @@ def test_loans(fixture):
         "name": "Car",
         "amount": 5000.25,
         "start": "2025-01-31",
+        "end": "2025-03-15",
         "months": 3,
         "payments": ["imported", "2025-02-28"],
     }
     body = {"items": [], "loans": [loan], "version": 1}
     for bad in [
         {"months": 1},
+        {"end": "2025-04-15"},
+        {"end": "2025-03-32"},
         {"payments": ["2025-02-30"]},
         {"amount": 0},
         {"amount": 1.111},

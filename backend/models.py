@@ -76,6 +76,7 @@ class Loan(Model):
     type: Literal["Home", "Car", "Personal", "Mobile", "Education", "Other"]
     start: str = Field(pattern=r"^\d{4}-\d\d-\d\d$")
     amount: float = Field(ge=0.01, le=999999999, allow_inf_nan=False)
+    end: str | None = Field(default=None, pattern=r"^\d{4}-\d\d-\d\d$")
     months: int = Field(ge=1, le=600)
     payments: list[str] = Field(max_length=600)
 
@@ -83,6 +84,12 @@ class Loan(Model):
     def validate_loan(self):
         Entry.text(self.name)
         Entry.calendar_date(self.start)
+        if self.end is not None:
+            Entry.calendar_date(self.end)
+            first, last = date.fromisoformat(self.start), date.fromisoformat(self.end)
+            count = (last.year - first.year) * 12 + last.month - first.month + 1
+            if self.months != count or (count == 1 and first != last):
+                raise ValueError("Final date must match loan term")
         if len(self.payments) > self.months or round(self.amount, 2) != self.amount:
             raise ValueError("Invalid term or amount")
         for payment in self.payments:

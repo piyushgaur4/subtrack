@@ -64,3 +64,21 @@ assert.deepEqual(
   [99.99, 199.98, 99.99],
 );
 assert.deepEqual(summary([loans[3]]), [35988, 0, 0]);
+
+import { termMonths } from "./loans.js";
+for (const n of [3, 6, 9])
+  assert.equal(termMonths("2026-12-31", 12, n), 12 + n);
+const dated = {
+  ...loans[0],
+  payments: ["imported"],
+  start: "2027-12-31",
+  end: "2028-03-15",
+  months: 4,
+};
+assert.equal(termMonths(dated.start, 1, "date", 0, dated.end), 4);
+assert(validLoans([dated]));
+assert.equal(due(dated, 2), "2028-02-29");
+assert.equal(due(dated, 3), "2028-03-15");
+assert(!validLoans([{ ...dated, end: "2028-04-01" }]));
+assert(!validLoans([{ ...dated, end: "2028-03-32" }]));
+assert(!validLoans([{ ...dated, months: 1, end: "2027-12-12" }]));

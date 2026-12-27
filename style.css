@@ -1239,3 +1239,47 @@ body .loanGrid .late {
   background: var(--green);
   color: white;
 }
+.termOptions {
+  margin: 18px 0 8px;
+  border: none;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(6, 1fr);
+  gap: 6px;
+}
+.termOptions legend {
+  font-weight: 550;
+  padding: 0;
+  margin-bottom: 8px;
+}
+.termOptions button {
+  grid-column: span 2;
+  border: 1px solid var(--line);
+  padding: 10px 2px;
+  font-size: 13px;
+}
+.termOptions button:nth-last-child(-n + 2) {
+  grid-column: span 3;
+}
+.termOptions button[aria-pressed="true"] {
+  background: var(--green);
+  color: white;
+}
+.termPreview {
+  display: grid;
+  gap: 5px;
+  background: color-mix(in srgb, var(--green) 12%, transparent);
+  border-radius: 12px;
+  padding: 14px;
+  margin-top: 16px;
+}
+.loanGrid .endDate {
+  width: 100%;
+  justify-content: space-between;
+  font-size: 13px;
+  padding: 8px 0;
+  margin: -12px 0 12px;
+}
+.endDate span {
+  text-decoration: underline;
+}

@@ -1,5 +1,19 @@
 import { date, iso } from "./model.js";
+export function termMonths(start, paid, choice, total, end) {
+  if (choice === "total") return +total;
+  if (choice !== "date") return paid + choice;
+  if (!start || !end) return 0;
+  const first = date(start),
+    last = date(end);
+  return (
+    (last.getFullYear() - first.getFullYear()) * 12 +
+    last.getMonth() -
+    first.getMonth() +
+    1
+  );
+}
 export function due(loan, index) {
+  if (loan.end && index === loan.months - 1) return loan.end;
   const d = date(loan.start),
     m = d.getMonth() + index,
     y = d.getFullYear();

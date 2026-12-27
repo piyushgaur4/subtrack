@@ -105,8 +105,10 @@ export function validLoans(loans) {
     loans.every(
       (l) =>
         l &&
-        Object.keys(l).sort().join(",") ===
-          "amount,id,months,name,payments,start,type" &&
+        Object.keys(l)
+          .filter((k) => k !== "end")
+          .sort()
+          .join(",") === "amount,id,months,name,payments,start,type" &&
         typeof l.id === "string" &&
         /^[a-zA-Z0-9_-]{1,64}$/.test(l.id) &&
         typeof l.name === "string" &&
@@ -125,6 +127,15 @@ export function validLoans(loans) {
         l.months >= 1 &&
         l.months <= 600 &&
         validDate(l.start) &&
+        (l.end === undefined ||
+          (validDate(l.end) &&
+            l.end >= l.start &&
+            (l.months !== 1 || l.start === l.end) &&
+            (+l.end.slice(0, 4) - +l.start.slice(0, 4)) * 12 +
+              +l.end.slice(5, 7) -
+              +l.start.slice(5, 7) +
+              1 ===
+              l.months)) &&
         Array.isArray(l.payments) &&
         l.payments.length <= l.months &&
         l.payments.every((p) => p === "imported" || validDate(p)),
