@@ -1,5 +1,6 @@
 """Email verification for local SubTrack accounts. Never log codes or addresses."""
 
+import hashlib
 import hmac
 import json
 import os
@@ -34,6 +35,9 @@ def enabled():
 class EmailAction(Model):
     purpose: Literal["link", "login", "reset"]
     email: str = Field(max_length=254)
+    resend_token: str | None = Field(
+        default=None, pattern=r"^[a-f0-9]{64}$", repr=False
+    )
     code: str | None = Field(default=None, pattern=r"^[0-9]{6}$", repr=False)
     password: str | None = Field(
         default=None, min_length=12, max_length=128, repr=False
@@ -55,7 +59,9 @@ class EmailAction(Model):
 
     @model_validator(mode="after")
     def check_password(self):
-        need = (self.purpose == "link" and not self.code) or (
+        if self.resend_token and (self.purpose != "link" or self.code):
+            raise ValueError("Unexpected resend token")
+        need = (self.purpose == "link" and not self.code and not self.resend_token) or (
             self.purpose == "reset" and self.code is not None
         )
         if bool(self.password) != need:
@@ -135,8 +141,27 @@ def challenge(db, action, handle, revision, now, tasks, ref):
     )
     record, etag = db.read(key)
     if not action.code:
+        if action.resend_token and (
+            not record
+            or record["revision"] != revision
+            or record.get("authorized_until", 0) <= now
+            or not hmac.compare_digest(
+                record.get("resend_hash", ""),
+                hashlib.sha256(action.resend_token.encode()).hexdigest(),
+            )
+        ):
+            raise HTTPException(403)
         if record and now < record["sent"] + 60000:
-            raise HTTPException(429)
+            raise HTTPException(
+                429,
+                headers={
+                    "Retry-After": str((record["sent"] + 60000 - now + 999) // 1000)
+                },
+            )
+        authorized_until = (
+            record["authorized_until"] if action.resend_token else now + 600000
+        )
+        token = secrets.token_hex(32) if action.purpose == "link" else None
         code = f"{secrets.randbelow(1000000):06d}"
         nonce = secrets.token_hex(16)
         record = {
@@ -147,6 +172,9 @@ def challenge(db, action, handle, revision, now, tasks, ref):
             "revision": revision,
             "handle": handle,
         }
+        if token:
+            record["authorized_until"] = authorized_until
+            record["resend_hash"] = hashlib.sha256(token.encode()).hexdigest()
         if not db.save(key, record, etag):
             raise HTTPException(429)
         if not handle:
@@ -157,7 +185,7 @@ def challenge(db, action, handle, revision, now, tasks, ref):
         else:
             event(ref, action.purpose, "queued")
             tasks.add_task(deliver, action.email, action.purpose, code, ref)
-        return
+        return token
     if not record or record["sent"] + 600000 <= now or record["tries"] <= 0:
         raise HTTPException(400)
     ok = bool(

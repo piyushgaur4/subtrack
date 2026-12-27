@@ -233,7 +233,7 @@ def email_action(
     if action.purpose == "link":
         if not entry or entry.get("email") or revision != user.get("revision", 0):
             raise HTTPException(403)
-        if not action.code:
+        if not action.code and not action.resend_token:
             throttle(db, "user:" + handle, 10)
             if not hmac.compare_digest(
                 derive(action.password, entry["salt"]), entry["verifier"]
@@ -243,9 +243,13 @@ def email_action(
         handle = None
     if not action.code:
         throttle(db, "mail-send:" + action.email, 5)
-    mail.challenge(db, action, handle, revision, now(), tasks, request.state.ref)
+    token = mail.challenge(
+        db, action, handle, revision, now(), tasks, request.state.ref
+    )
     if not action.code:
-        return Response(status_code=202)
+        return Response(
+            status_code=202, headers={"X-Resend-Token": token} if token else {}
+        )
     if action.purpose == "login":
         return begin(db, "local:" + handle, handle, Response(status_code=204), revision)
     if action.purpose == "link":

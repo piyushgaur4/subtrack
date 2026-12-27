@@ -83,3 +83,9 @@ Open the SubTrack project in Vercel → Logs and search for the request referenc
 | response | HTTP result. A 202 alone does not establish delivery. A 429 means wait before trying again. |
 
 The public login and reset endpoints give neutral responses to avoid exposing account membership. Request references are random and contain no address. The application logs neither code values nor raw provider replies.
+
+### Resend and storage
+
+Use Resend OTP after 60 seconds. Each accepted request replaces the active challenge for that address and purpose. Up to five send requests per address are allowed in a 15-minute window, including premature retries. Login and reset require a previously verified address. Linking requires a signed-in account and current password. A temporary resend token allows a retry without retaining the password in the form.
+
+Private Vercel Blob stores JSON objects under accounts (subscriptions and loans), credentials (password verifier, salt and verified address), emails (address lookup), sessions, otp and limits. The six-digit code travels through SMTP. The stored challenge contains an HMAC-SHA256 verifier, nonce, account revision, handle, timestamp and attempt counter. Verification enforces the ten-minute expiry and five-guess limit. Expiry is logical. Old objects can remain until replaced or removed.

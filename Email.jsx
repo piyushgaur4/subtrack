@@ -6,6 +6,25 @@ export default function Email({ purpose, back }) {
     [error, warn] = useState(""),
     [done, finish] = useState(false);
   const [ref, track] = useState("");
+  const [until, setUntil] = useState(0),
+    [seconds, count] = useState(0),
+    [resent, notify] = useState(false);
+  const resendToken = React.useRef("");
+  React.useEffect(() => {
+    if (!until) return;
+    function tick() {
+      const left = Math.max(0, Math.ceil((until - Date.now()) / 1000));
+      count(left);
+      if (!left) setUntil(0);
+    }
+    tick();
+    const timer = setInterval(tick, 1000);
+    return () => clearInterval(timer);
+  }, [until]);
+  function cooldown(n) {
+    count(n);
+    setUntil(Date.now() + n * 1000);
+  }
   const link = purpose === "link",
     reset = purpose === "reset";
   const title = link
@@ -13,14 +32,17 @@ export default function Email({ purpose, back }) {
     : reset
       ? "Reset password"
       : "Email sign-in";
-  async function submit(e) {
+  async function submit(e, resend = false) {
     e.preventDefault();
-    const form = new FormData(e.currentTarget);
+    const element = resend ? e.currentTarget.form : e.currentTarget;
+    const form = new FormData(element);
     const data = { purpose, email: address || form.get("email") };
-    if (address) data.code = form.get("code");
-    if (form.has("password")) data.password = form.get("password");
-    if (reset && address && data.password !== form.get("confirm"))
+    if (resend && link) data.resend_token = resendToken.current;
+    if (address && !resend) data.code = form.get("code");
+    if (!resend && form.has("password")) data.password = form.get("password");
+    if (!resend && reset && address && data.password !== form.get("confirm"))
       return warn("Passwords do not match.");
+    notify(false);
     setBusy(true);
     warn("");
     try {
@@ -30,9 +52,16 @@ export default function Email({ purpose, back }) {
         body: JSON.stringify(data),
       });
       track(r.headers.get("X-OTP-Reference") || "");
+      if (r.status === 429 && r.headers.has("Retry-After"))
+        cooldown(Number(r.headers.get("Retry-After")));
       if (r.ok) {
-        if (!address) setAddress(data.email);
-        else if (reset) finish(true);
+        if (!address || resend) {
+          setAddress(data.email);
+          cooldown(60);
+          notify(resend);
+          if (resend) element.elements.namedItem("code").value = "";
+          resendToken.current = r.headers.get("X-Resend-Token") || "";
+        } else if (reset) finish(true);
         else location.reload();
       } else
         warn(
@@ -41,6 +70,7 @@ export default function Email({ purpose, back }) {
               ? "Code invalid or expired. Check the code or request another."
               : "Check your email and password.",
             401: "Check your current password or sign in again.",
+            403: "Please start over and confirm your password again.",
             409: "Unable to link this address. Check your settings.",
             502: "The mail service could not send your code. Wait one minute and try again.",
             429: "Too many requests. Wait a minute before resending, or try again in 15 minutes.",
@@ -72,6 +102,9 @@ export default function Email({ purpose, back }) {
             {link ? "Check" : "If this address is verified, check"}{" "}
             <b>{address}</b> for your six-digit code. It expires in 10 minutes.
           </p>
+          {resent && (
+            <p role="status">New code requested. Use only the latest email.</p>
+          )}
           {!link && (
             <p>
               First time using email? Sign in with your username and password,
@@ -159,15 +192,27 @@ export default function Email({ purpose, back }) {
       </button>
       {address && (
         <button
+          className="outline"
+          type="button"
+          disabled={busy || seconds > 0}
+          onClick={(e) => submit(e, true)}
+        >
+          {seconds > 0 ? "Resend OTP in " + seconds + "s" : "Resend OTP"}
+        </button>
+      )}
+      {address && (
+        <button
           type="button"
           disabled={busy}
           onClick={() => {
             warn("");
+            notify(false);
+            resendToken.current = "";
             track("");
             setAddress("");
           }}
         >
-          Start over or request a new code
+          Start over
         </button>
       )}
       <button type="button" disabled={busy} onClick={back}>

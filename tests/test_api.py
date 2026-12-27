@@ -253,3 +253,53 @@ def test_mail_audit(fixture, monkeypatch, capsys):
     assert r.status_code == 202 and "smtp_accepted" in events
     r, events = post(b, "login")
     assert r.status_code == 429 and events["response"]["status"] == 429
+
+
+def test_resend(fixture, monkeypatch):
+    a, b, db = fixture
+    for key in ("OTP_SECRET", "SMTP_USER", "SMTP_HOST", "SMTP_PASSWORD"):
+        monkeypatch.setenv(key, "s" * 48)
+    sent = []
+    monkeypatch.setattr(
+        "backend.mail.send", lambda to, purpose, code: sent.append(code)
+    )
+    clock = [1800000000000]
+    monkeypatch.setattr("api.index.now", lambda: clock[0])
+    codes = iter([123456, 234567, 345678, 456789, 567890, 678901])
+    monkeypatch.setattr("backend.mail.secrets.randbelow", lambda n: next(codes))
+    assert auth(a).status_code == 204
+
+    def post(c, purpose, **fields):
+        return c.post(
+            "/api/mail",
+            json={"email": "test@example.org", "purpose": purpose, **fields},
+        )
+
+    first = post(a, "link", password="example test phrase")
+    token = first.headers["X-Resend-Token"]
+    assert token not in repr(db.rows)
+    clock[0] += 59000
+    blocked = post(a, "link", resend_token=token)
+    assert blocked.status_code == 429 and blocked.headers["retry-after"] == "1"
+    clock[0] += 1000
+    assert post(b, "link", resend_token=token).status_code == 401
+    assert post(a, "link", resend_token=token).status_code == 202
+    assert post(a, "link", code=sent[0]).status_code == 400
+    assert post(a, "link", code=sent[1]).status_code == 204
+    assert post(b, "login").status_code == 202
+    clock[0] += 60000
+    assert post(b, "login").status_code == 202
+    assert post(b, "login", code=sent[2]).status_code == 400
+    assert post(b, "login", code=sent[3]).status_code == 204
+    clock[0] += 900000
+    assert post(b, "reset").status_code == 202
+    clock[0] += 60000
+    assert post(b, "reset").status_code == 202
+    assert (
+        post(b, "reset", code=sent[4], password="new example password").status_code
+        == 400
+    )
+    assert (
+        post(b, "reset", code=sent[5], password="new example password").status_code
+        == 204
+    )
