@@ -182,6 +182,8 @@ export function loanEvents(loans, from, until) {
         ...r,
         id: "emi-" + l.id,
         loanId: l.id,
+        type: l.type,
+        icon: l.icon,
         name: l.name,
         price: r.amount,
         d: date(r.when),

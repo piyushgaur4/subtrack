@@ -253,3 +253,34 @@ assert.equal(
   ).payments.length,
   2,
 );
+
+const revisedLoan = {
+  ...december,
+  icon: "Samsung",
+  changes: [
+    { kind: "rate", from: 5, value: 7.75, term: 180 },
+    { kind: "rate", from: 13, value: 8.1, term: 180 },
+  ],
+};
+const changedPlan = projection(revisedLoan);
+assert.deepEqual(
+  changedPlan.rows.slice(0, 4),
+  projection(december).rows.slice(0, 4),
+);
+assert.equal(changedPlan.rows[4].amount, 56517.07);
+assert.equal(changedPlan.rows[12].rate, 8.1);
+assert.equal(changedPlan.next.n, 21);
+assert.deepEqual(
+  changedPlan.rows.slice(0, 20).map((r) => r.paidOn),
+  december.payments,
+);
+assert(validLoans([revisedLoan]));
+assert(!validLoans([{ ...revisedLoan, icon: "data:text/html;base64,QQ==" }]));
+const [badgeEvent] = loanEvents(
+  [revisedLoan],
+  date("2026-12-01"),
+  date("2026-12-31"),
+);
+assert.equal(badgeEvent.icon, "Samsung");
+assert.equal(badgeEvent.type, "Home");
+assert.equal(badgeEvent.paidOn, "assumed");

@@ -1,6 +1,6 @@
 import Admin from "./Admin";
 import { Recovery } from "./Email";
-import Loans from "./Loans";
+import Loans, { LoanIcon } from "./Loans";
 import { sampleLoans, loanEvents, asOf } from "./loans";
 import { Landmark } from "lucide-react";
 import { Appearance, ThemeControls } from "./Appearance";
@@ -264,12 +264,7 @@ function App({ user, persist }) {
   }
   function iconFor(r) {
     return r.loanId ? (
-      <i
-        title={r.name + " · " + r.account}
-        className={"logo emiIcon" + (r.paidOn ? " settled" : "")}
-      >
-        {r.paidOn ? <Check /> : <Landmark />}
-      </i>
+      <LoanIcon row={r} />
     ) : (
       <Logo name={r.name} icon={r.icon || matches[r.name]} />
     );

@@ -63,7 +63,7 @@ export function Breakdown({ loan, highlight, open }) {
         </p>
       )}
       <div className="planActions">
-        {!!plan.next && loan.principal && (
+        {loan.principal && (
           <button
             className="primary"
             onClick={() => open("Payments & rates", loan)}
@@ -164,7 +164,7 @@ export function Adjust({ loan, save, saving, close }) {
     original = projection(loan);
   const [list, setList] = useState(loan.changes || []),
     [edit, select] = useState(-1),
-    [kind, pick] = useState("part"),
+    [kind, pick] = useState(original.next ? "part" : "rate"),
     [error, warn] = useState("");
   const item = list[edit];
   const plan = projection({ ...loan, changes: list });
@@ -181,6 +181,7 @@ export function Adjust({ loan, save, saving, close }) {
         throw Error(
           "An adjustment starts after payoff. Remove or move it first.",
         );
+      if (!p.next) pick("rate");
       setList(next);
       warn("");
       select(-1);
@@ -197,7 +198,9 @@ export function Adjust({ loan, save, saving, close }) {
     const row = { kind, from: kind === "part" ? paid : +f.from, value };
     if (kind === "part") row.date = f.date;
     if (kind === "monthly" && f.to) row.to = +f.to;
-    if (kind === "rate") row.term = loan.months;
+    if (kind === "rate")
+      row.term =
+        item?.from === row.from ? (item.term ?? loan.months) : loan.months;
     if (row.to && row.to < row.from)
       return warn("End month must follow the start month.");
     if (
@@ -209,17 +212,37 @@ export function Adjust({ loan, save, saving, close }) {
     next[edit < 0 ? list.length : edit] = row;
     if (apply(next)) e.target.reset();
   }
+  const first = kind === "rate" ? 1 : paid + 1;
   const dates = Array.from(
-    { length: loan.months - paid },
-    (_, i) => paid + i + 1,
+    { length: loan.months - first + 1 },
+    (_, i) => first + i,
   ).map((n) => (
     <option key={n} value={n}>
       #{n} · {when(due(loan, n - 1))}
+      {n <= paid ? " · Paid" : ""}
     </option>
   ));
+  const revised = plan.rows
+    .slice(0, paid)
+    .find(
+      (r, i) =>
+        r.rate !== original.rows[i].rate ||
+        r.amount !== original.rows[i].amount,
+    );
   return (
     <>
-      <div className="termPreview">
+      <div className="termPreview" aria-live="polite">
+        {revised && (
+          <>
+            <b>
+              Revised from EMI #{revised.n} · {when(revised.when)}
+            </b>
+            <span>Payment that month · {money(revised.amount)}</span>
+            <span>Estimated paid to date · {money(plan.paid)}</span>
+            <span>Interest paid · {money(plan.interestPaid)}</span>
+          </>
+        )}
+        {plan.next && <span>Next payment · {money(plan.next.amount)}</span>}
         <b>Principal left · {money(plan.outstanding)}</b>
         <span>
           {plan.next
@@ -235,7 +258,10 @@ export function Adjust({ loan, save, saving, close }) {
         )}
       </div>
       {list.map((c, i) => {
-        const locked = c.kind === "part" ? c.from < paid : c.from <= paid;
+        const locked =
+          c.kind === "part"
+            ? c.from < paid
+            : c.kind !== "rate" && c.from <= paid;
         return (
           <div className="adjustRow" key={i}>
             <b>
@@ -247,6 +273,9 @@ export function Adjust({ loan, save, saving, close }) {
                 ? when(c.date)
                 : "EMI #" +
                   c.from +
+                  (c.kind === "rate"
+                    ? " · " + when(due(loan, c.from - 1))
+                    : "") +
                   (c.kind === "monthly" ? " – " + (c.to || "payoff") : "")}
             </small>
             {!locked ? (
@@ -283,7 +312,7 @@ export function Adjust({ loan, save, saving, close }) {
           </div>
         );
       })}
-      {plan.next && (
+      {(plan.next || paid > 0) && (
         <form key={kind + ":" + edit + ":" + list.length} onSubmit={add}>
           <label>
             Adjustment
@@ -295,11 +324,13 @@ export function Adjust({ loan, save, saving, close }) {
                 warn("");
               }}
             >
-              {Object.keys(titles).map((k) => (
-                <option key={k} value={k}>
-                  {titles[k]}
-                </option>
-              ))}
+              {Object.keys(titles)
+                .filter((k) => plan.next || k === "rate")
+                .map((k) => (
+                  <option key={k} value={k}>
+                    {titles[k]}
+                  </option>
+                ))}
             </select>
           </label>
           <label>
@@ -334,7 +365,11 @@ export function Adjust({ loan, save, saving, close }) {
           ) : (
             <label>
               {kind === "rate" ? "Effective from" : "Apply from"}
-              <select name="from" defaultValue={item?.from}>
+              <select
+                name="from"
+                required
+                defaultValue={item?.from ?? (plan.next?.n || 1)}
+              >
                 {dates}
               </select>
             </label>
@@ -352,18 +387,28 @@ export function Adjust({ loan, save, saving, close }) {
             {kind === "part"
               ? "Reduces principal now, after the last recorded EMI and before the next interest calculation."
               : kind === "rate"
-                ? "Recalculates EMI over the remaining contractual term."
+                ? "Choose the first EMI charged at this rate, including past EMIs. This recalculates estimated payments and interest from that month, keeping payment dates and counts."
                 : "Added to the EMI on its due date. Counted as paid when you mark that EMI paid. The final payment is capped at payoff."}
           </p>
           <button
             className="outline"
-            disabled={saving || (list.length >= 200 && edit < 0)}
+            disabled={
+              saving ||
+              (!plan.next && kind !== "rate") ||
+              (list.length >= 200 && edit < 0)
+            }
           >
             {edit >= 0 ? "Update preview" : "Add to preview"}
           </button>
         </form>
       )}
       {error && <p role="alert">{error}</p>}
+      {revised && (
+        <p className="how">
+          Saving revises paid EMIs from {when(revised.when)}. Check the amounts
+          above against your lender’s statement.
+        </p>
+      )}
       {list.some((c) => c.kind !== "part" && c.from > plan.rows.length) && (
         <p>Changes after the projected payoff date have no effect.</p>
       )}

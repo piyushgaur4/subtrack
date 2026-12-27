@@ -1,3 +1,4 @@
+import Logo, { Picker } from "./Logo";
 import { Breakdown, Adjust } from "./Plan";
 import React, { useState } from "react";
 import {
@@ -31,6 +32,24 @@ const types = {
   Business: Landmark,
   Other: Landmark,
 };
+export function LoanIcon({ row }) {
+  const Icon = types[row.type] || Landmark;
+  return (
+    <i
+      className={"logo emiIcon" + (row.icon ? " customLoan" : "")}
+      title={row.name + " · " + row.account}
+    >
+      {row.icon ? <Logo name={row.name} icon={row.icon} /> : <Icon />}
+      {row.paidOn && (
+        <Check
+          className="paidBadge"
+          strokeWidth={3.5}
+          aria-label={row.paidOn === "assumed" ? "Assumed paid" : "Paid"}
+        />
+      )}
+    </i>
+  );
+}
 const pretty = (s) =>
   date(s).toLocaleDateString("en-IN", {
     day: "numeric",
@@ -38,6 +57,9 @@ const pretty = (s) =>
     year: "numeric",
   });
 function LoanForm({ loan, today, close, saving, commit }) {
+  const [art, setArt] = useState({ name: "", icon: loan?.icon });
+  const [category, setCategory] = useState(loan?.type || "Home");
+  const CategoryIcon = types[category];
   const [draftId] = useState(() => loan?.id ?? crypto.randomUUID());
   const [start, setStart] = useState(loan?.start || due({ start: today }, 1)),
     [manual, setPaid] = useState(loan ? String(loan.payments.length) : null),
@@ -172,6 +194,8 @@ function LoanForm({ loan, today, close, saving, commit }) {
       amount: advanced ? initial : +form.get("amount"),
     };
     if (choice !== "date") delete updated.end;
+    if (art.icon) updated.icon = art.icon;
+    else delete updated.icon;
     commit(updated);
   }
   return (
@@ -179,7 +203,11 @@ function LoanForm({ loan, today, close, saving, commit }) {
       <>
         <label>
           Loan type
-          <select name="type" defaultValue={loan?.type}>
+          <select
+            name="type"
+            value={category}
+            onChange={(e) => setCategory(e.target.value)}
+          >
             {Object.keys(types).map((k) => (
               <option key={k}>{k}</option>
             ))}
@@ -196,6 +224,16 @@ function LoanForm({ loan, today, close, saving, commit }) {
             placeholder="e.g. SBI home loan"
           />
         </label>
+        <small>Loan icon (optional)</small>
+        <Picker
+          draft={art}
+          edit={setArt}
+          fallback={
+            <i className="logo emiIcon">
+              <CategoryIcon />
+            </i>
+          }
+        />
         <label>
           Lender (optional)
           <input
@@ -547,9 +585,13 @@ export default function Loans({
               <section key={l.id}>
                 <header>
                   <div>
-                    <i>
-                      <Icon />
-                    </i>
+                    {l.icon ? (
+                      <Logo name={l.name} icon={l.icon} />
+                    ) : (
+                      <i>
+                        <Icon />
+                      </i>
+                    )}
                     <div>
                       <small>
                         {l.type}
@@ -604,7 +646,7 @@ export default function Loans({
                   <button onClick={() => open("Loan details", l)}>
                     Loan details & schedule
                   </button>
-                  {l.principal && d && (
+                  {l.principal && (
                     <button onClick={() => open("Payments & rates", l)}>
                       Payments & rates
                     </button>

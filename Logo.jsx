@@ -247,7 +247,7 @@ async function thumbnail(file) {
   bitmap.close();
   return canvas.toDataURL("image/webp", 0.9);
 }
-export function Picker({ draft, edit, matched }) {
+export function Picker({ draft, edit, matched, fallback }) {
   const [q, query] = React.useState(null),
     [error, warn] = React.useState(""),
     [busy, loading] = React.useState(false);
@@ -267,19 +267,25 @@ export function Picker({ draft, edit, matched }) {
           .slice(0, 36);
   return (
     <>
-      <label>
-        Service
-        <input
-          required
-          maxLength={40}
-          pattern=".*\S.*"
-          placeholder="e.g. Vi (Vodafone Idea)"
-          value={name}
-          onChange={(e) => edit({ ...draft, name: e.target.value })}
-        />
-      </label>
+      {!fallback && (
+        <label>
+          Service
+          <input
+            required
+            maxLength={40}
+            pattern=".*\S.*"
+            placeholder="e.g. Vi (Vodafone Idea)"
+            value={name}
+            onChange={(e) => edit({ ...draft, name: e.target.value })}
+          />
+        </label>
+      )}
       <div className="tools">
-        <Logo name={name} icon={draft.icon || matched} />
+        {fallback && !draft.icon ? (
+          fallback
+        ) : (
+          <Logo name={name} icon={draft.icon || matched} />
+        )}
         <button
           type="button"
           className="outline"
@@ -365,7 +371,7 @@ export function Picker({ draft, edit, matched }) {
           </div>
         </div>
       )}
-      {unknown && import.meta.env.VITE_ICON_LOOKUP === "true" && (
+      {!fallback && unknown && import.meta.env.VITE_ICON_LOOKUP === "true" && (
         <label className="lookup">
           <input
             type="checkbox"

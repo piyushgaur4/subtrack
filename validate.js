@@ -1,10 +1,20 @@
+const text = (s) =>
+  typeof s === "string" &&
+  s.trim() === s &&
+  s.length > 0 &&
+  s.length <= 40 &&
+  !/[\x00-\x1f]/.test(s);
+function validIcon(icon) {
+  return (
+    icon === undefined ||
+    (typeof icon === "string" &&
+      icon.length <= 120000 &&
+      (/^data:/i.test(icon)
+        ? /^data:image\/(webp|png|jpeg);base64,[a-zA-Z0-9+/]+=*$/.test(icon)
+        : text(icon)))
+  );
+}
 export function validItems(items) {
-  const text = (s) =>
-    typeof s === "string" &&
-    s.trim() === s &&
-    s.length > 0 &&
-    s.length <= 40 &&
-    !/[\x00-\x1f]/.test(s);
   const ids = new Set();
   if (
     !Array.isArray(items) ||
@@ -73,20 +83,7 @@ export function validItems(items) {
         return false;
     }
     if (s.lookup !== undefined && typeof s.lookup !== "boolean") return false;
-    if (
-      s.icon !== undefined &&
-      (typeof s.icon !== "string" ||
-        s.icon.length > 120000 ||
-        (!text(s.icon) &&
-          !/^data:image\/(webp|png|jpeg);base64,[a-zA-Z0-9+/]+=*$/.test(
-            s.icon,
-          )) ||
-        (/^data:/i.test(s.icon) &&
-          !/^data:image\/(webp|png|jpeg);base64,[a-zA-Z0-9+/]+=*$/.test(
-            s.icon,
-          )))
-    )
-      return false;
+    if (!validIcon(s.icon)) return false;
   }
   return true;
 }
@@ -110,6 +107,7 @@ export function validLoans(loans) {
             (k) =>
               ![
                 "end",
+                "icon",
                 "autoPaid",
                 "principal",
                 "rate",
@@ -167,6 +165,7 @@ export function validLoans(loans) {
                     c.from <= l.months &&
                     (c.kind !== "part" || validDate(c.date)),
                 ))))) &&
+        validIcon(l.icon) &&
         validDate(l.start) &&
         (l.end === undefined ||
           (validDate(l.end) &&

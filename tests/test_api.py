@@ -662,3 +662,21 @@ def test_assumed_emi_history(fixture):
         assert client.put("/api/account", json=body).status_code == 200
         assert client.get("/api/account").json()["loans"] == [loan]
         loan.update(autoPaid=False, payments=[])
+
+
+def test_historical_rate_and_loan_icon(fixture):
+    client, _, _ = fixture
+    auth(client)
+    loan = {
+        "id": "home", "name": "Home loan", "type": "Home",
+        "start": "2025-05-05", "months": 180, "amount": 58908.65,
+        "principal": 6000000, "rate": 8.45, "payments": ["assumed"] * 20,
+        "changes": [{"kind": "rate", "from": 5, "value": 7.75, "term": 180}],
+    }
+    for version, icon in enumerate(["Samsung", "data:image/png;base64,QQ=="], 1):
+        body = {"items": [], "loans": [{**loan, "icon": icon}], "version": version}
+        assert client.put("/api/account", json=body).status_code == 200
+        assert client.get("/api/account").json()["loans"] == body["loans"]
+    body["version"] = 3
+    body["loans"][0]["icon"] = "data:text/html;base64,QQ=="
+    assert client.put("/api/account", json=body).status_code == 400

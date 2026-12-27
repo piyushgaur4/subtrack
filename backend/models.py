@@ -24,7 +24,28 @@ class Credentials(Model):
         return self
 
 
-class Entry(Model):
+class WithIcon(Model):
+    icon: str | None = Field(default=None, max_length=120000)
+
+    @field_validator("icon")
+    @classmethod
+    def valid_icon(cls, icon):
+        if icon is not None:
+            if icon.lower().startswith("data:"):
+                if not re.fullmatch(
+                    "data:image/(webp|png|jpeg);base64,[a-zA-Z0-9+/]+=*", icon
+                ):
+                    raise ValueError("Invalid image")
+            elif (
+                not 1 <= len(icon) <= 40
+                or icon.strip() != icon
+                or not icon.isprintable()
+            ):
+                raise ValueError("Invalid icon")
+        return icon
+
+
+class Entry(WithIcon):
     id: str = Field(pattern=r"^[a-zA-Z0-9_-]{1,64}$")
     name: str = Field(min_length=1, max_length=40)
     account: str = Field(min_length=1, max_length=40)
@@ -32,7 +53,6 @@ class Entry(Model):
     cycle: Literal["Monthly", "Yearly", "Every 28 days", "Custom"]
     interval: int | None = Field(default=None, ge=1, le=999)
     unit: Literal["days", "weeks", "months", "years"] | None = None
-    icon: str | None = Field(default=None, max_length=120000)
     lookup: bool = False
     start: str = Field(pattern=r"^\d{4}-\d\d-\d\d$")
 
@@ -56,18 +76,6 @@ class Entry(Model):
             self.cycle == "Custom" or self.interval is not None or self.unit is not None
         ) and (not self.interval or not self.unit):
             raise ValueError("Missing frequency")
-        if self.icon is not None:
-            if self.icon.lower().startswith("data:"):
-                if not re.fullmatch(
-                    "data:image/(webp|png|jpeg);base64,[a-zA-Z0-9+/]+=*", self.icon
-                ):
-                    raise ValueError("Invalid image")
-            elif (
-                not 1 <= len(self.icon) <= 40
-                or self.icon.strip() != self.icon
-                or not self.icon.isprintable()
-            ):
-                raise ValueError("Invalid icon")
         return self
 
 
@@ -80,7 +88,7 @@ class Change(Model):
     date: str | None = Field(default=None, pattern=r"^\d{4}-\d\d-\d\d$")
 
 
-class Loan(Model):
+class Loan(WithIcon):
     principal: float | None = Field(
         default=None, ge=1, le=999999999, allow_inf_nan=False
     )
