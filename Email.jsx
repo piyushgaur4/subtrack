@@ -70,11 +70,15 @@ export default function Email({ purpose, back }) {
               ? "Code invalid or expired. Check the code or request another."
               : "Check your email and password.",
             401: "Check your current password or sign in again.",
-            403: "Please start over and confirm your password again.",
+            403: link
+              ? "Start over and confirm your password again."
+              : "Open the main SubTrack site and try again. This request was blocked.",
+            503: "The sign-in service is temporarily unavailable. Please try again shortly.",
             409: "Unable to link this address. Check your settings.",
             502: "The mail service could not send your code. Wait one minute and try again.",
             429: "Too many requests. Wait a minute before resending, or try again in 15 minutes.",
-          }[r.status] || "Email is unavailable. Please try again later.",
+          }[r.status] ||
+            "Request failed (HTTP " + r.status + "). Please try again later.",
         );
     } catch {
       warn("Check your connection and try again.");
@@ -105,12 +109,7 @@ export default function Email({ purpose, back }) {
           {resent && (
             <p role="status">New code requested. Use only the latest email.</p>
           )}
-          {!link && (
-            <p>
-              First time using email? Sign in with your username and password,
-              then open Settings → Link recovery email.
-            </p>
-          )}
+          {!link && <p>Only linked email addresses receive codes.</p>}
           <label>
             One-time code
             <input
@@ -129,7 +128,7 @@ export default function Email({ purpose, back }) {
           <p>
             {link
               ? "Link an email for sign-in and password recovery. Choose an address you’ll keep."
-              : "Use the email you verified in Settings."}
+              : "Use the email you verified in SubTrack. If you haven’t linked it yet, sign in with your username first."}
           </p>
           <label>
             Email address
@@ -215,14 +214,27 @@ export default function Email({ purpose, back }) {
           Start over
         </button>
       )}
+      {!link && (
+        <button
+          className="outline"
+          type="button"
+          disabled={busy}
+          onClick={() => {
+            history.replaceState(null, "", "#link-email");
+            location.reload();
+          }}
+        >
+          Link email with username and password
+        </button>
+      )}
       <button type="button" disabled={busy} onClick={back}>
         {link ? "Cancel" : "Back to password sign-in"}
       </button>
     </form>
   );
 }
-export function Recovery({ user }) {
-  const [open, toggle] = useState(false);
+export function Recovery({ user, autoOpen }) {
+  const [open, toggle] = useState(autoOpen);
   if (!user.local || !user.mailEnabled) return null;
   if (user.verifiedEmail)
     return <p className="mailForm">Verified email · {user.verifiedEmail}</p>;

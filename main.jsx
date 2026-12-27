@@ -99,17 +99,28 @@ function App({ user, persist }) {
       busy(false);
     }
   }
+  const [linkEmail, setLinkEmail] = state(
+    () => !user.demo && user.local && location.hash === "#link-email",
+  );
+  useEffect(() => {
+    if (linkEmail) {
+      history.replaceState(null, "", location.pathname + location.search);
+    }
+  }, [linkEmail]);
   const [tab, go] = state(
       new URLSearchParams(location.search).get("tab") === "emi" ? 3 : 0,
     ),
     [m, view] = state(month(today)),
     [account, filter] = state(""),
-    [modal, show] = state(""),
+    [modal, show] = state(linkEmail ? "settings" : ""),
     [draft, edit] = state({}),
     [day, pick] = state(today),
     [sort, order] = state(false),
     [privacy, hide] = state(false),
     [alarm, remind] = state(1);
+  useEffect(() => {
+    if (modal !== "settings") setLinkEmail(false);
+  }, [modal]);
   const accounts = [
     ...new Set([
       "Google",
@@ -644,7 +655,7 @@ function App({ user, persist }) {
             <>
               <strong className="session">{user.email}</strong>
               {!user.demo && <SignOut />}
-              <Recovery user={user} />
+              <Recovery user={user} autoOpen={linkEmail} />
               <h2>Appearance</h2>
               <ThemeControls full />
               <label className="motionOption">

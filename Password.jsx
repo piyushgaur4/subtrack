@@ -5,6 +5,7 @@ export default function Password() {
   const [signup, toggle] = useState(false),
     [busy, set] = useState(false),
     [error, warn] = useState("");
+  const linking = location.hash === "#link-email";
   const [enabled, enable] = useState(false),
     [purpose, choose] = useState("");
   React.useEffect(() => {
@@ -51,11 +52,19 @@ export default function Password() {
   }
   return (
     <form onSubmit={submit} key={String(signup)}>
-      <h1>{signup ? "Create an account" : "Welcome back"}</h1>
+      <h1>
+        {signup
+          ? "Create an account"
+          : linking
+            ? "Link your email"
+            : "Welcome back"}
+      </h1>
       <p>
         {signup
           ? "Track subscriptions, recharges and EMIs across your devices."
-          : "Sign in to track renewals and EMI payments."}
+          : linking
+            ? "Sign in with your SubTrack username and password. Then verify the email you want to use for OTP login."
+            : "Sign in to track renewals and EMI payments."}
       </p>
       <label>
         Username
@@ -112,7 +121,7 @@ export default function Password() {
         <LockKeyhole />
         {busy ? "Please wait…" : signup ? "Create account" : "Sign in"}
       </button>
-      {enabled && !signup && (
+      {enabled && !signup && !linking && (
         <>
           <button
             type="button"
@@ -126,6 +135,17 @@ export default function Password() {
             Forgot password?
           </button>
         </>
+      )}
+      {linking && (
+        <button
+          type="button"
+          onClick={() => {
+            history.replaceState(null, "", location.pathname + location.search);
+            location.reload();
+          }}
+        >
+          Back to sign in
+        </button>
       )}
       <button
         type="button"
