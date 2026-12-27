@@ -21,6 +21,36 @@ export function due(loan, index) {
     new Date(y, m, Math.min(d.getDate(), new Date(y, m + 1, 0).getDate()), 12),
   );
 }
+// Use actual scheduled dates, including month-end clamping and custom final dates.
+export function dueCount(schedule, today) {
+  if (!schedule.start || schedule.start > today) return 0;
+  let count = Math.min(
+    600,
+    termMonths(schedule.start, 0, "date", 0, today),
+    Math.max(0, Math.floor(schedule.months)),
+  );
+  if (count && due(schedule, count - 1) > today) count--;
+  return count;
+}
+
+export function automatic(loan) {
+  // Existing payment histories predate the switch. Preserve their manual count.
+  return loan.autoPaid ?? loan.payments.length === 0;
+}
+
+export function asOf(loan, today) {
+  if (!automatic(loan)) return loan;
+  const count = dueCount(loan, today);
+  if (count <= loan.payments.length) return loan;
+  const payments = [...loan.payments];
+  for (const row of projection(loan).rows.slice(payments.length, count)) {
+    // Planned extras require explicit confirmation before advancing the ledger.
+    if (row.extra) break;
+    payments.push("assumed");
+  }
+  return { ...loan, autoPaid: true, payments };
+}
+
 const cents = (x) => Math.round(x * 100);
 export function emi(principal, rate, months) {
   const r = rate / 1200;
@@ -155,7 +185,14 @@ export function loanEvents(loans, from, until) {
         name: l.name,
         price: r.amount,
         d: date(r.when),
-        account: "EMI " + r.n + (r.paidOn ? " · Paid" : ""),
+        account:
+          "EMI " +
+          r.n +
+          (r.paidOn === "assumed"
+            ? " · Assumed paid"
+            : r.paidOn
+              ? " · Paid"
+              : ""),
       })),
   );
 }

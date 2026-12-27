@@ -642,3 +642,23 @@ def test_list_account_keys(monkeypatch):
             path("emails", "first"),
             path("emails", "second"),
         ]
+
+
+def test_assumed_emi_history(fixture):
+    client, _, _ = fixture
+    auth(client)
+    loan = {
+        "id": "testloan",
+        "name": "Home loan",
+        "type": "Home",
+        "start": "2025-05-05",
+        "months": 180,
+        "amount": 58908.65,
+        "payments": ["assumed"] * 20,
+        "autoPaid": True,
+    }
+    for version in (1, 2):
+        body = {"items": [], "loans": [loan], "version": version}
+        assert client.put("/api/account", json=body).status_code == 200
+        assert client.get("/api/account").json()["loans"] == [loan]
+        loan.update(autoPaid=False, payments=[])

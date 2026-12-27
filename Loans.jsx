@@ -12,7 +12,16 @@ import {
   History,
 } from "lucide-react";
 import { money, iso, date } from "./model";
-import { due, summary, termMonths, emi, projection } from "./loans";
+import {
+  automatic,
+  asOf,
+  dueCount,
+  due,
+  summary,
+  termMonths,
+  emi,
+  projection,
+} from "./loans";
 const types = {
   Home: House,
   Car,
@@ -31,13 +40,28 @@ const pretty = (s) =>
 function LoanForm({ loan, today, close, saving, commit }) {
   const [draftId] = useState(() => loan?.id ?? crypto.randomUUID());
   const [start, setStart] = useState(loan?.start || due({ start: today }, 1)),
-    [paid, setPaid] = useState(String(loan?.payments.length ?? 0)),
+    [manual, setPaid] = useState(loan ? String(loan.payments.length) : null),
     [choice, choose] = useState(loan?.end ? "date" : "total"),
     [total, setTotal] = useState(loan?.months ?? ""),
     [end, setEnd] = useState(loan?.end || "");
   const [advanced, toggle] = useState(!!loan?.principal),
     [principal, borrow] = useState(loan?.principal || ""),
     [rate, interest] = useState(loan?.rate ?? "");
+  const paid =
+    manual ??
+    String(
+      dueCount(
+        {
+          start,
+          months:
+            typeof choice === "number"
+              ? 600
+              : termMonths(start, 0, choice, total || 600, end),
+          end: choice === "date" ? end : undefined,
+        },
+        today,
+      ),
+    );
   const months = termMonths(start, +paid, choice, total, end);
   const schedule = { start, months, ...(choice === "date" ? { end } : {}) };
   const valid =
@@ -136,7 +160,8 @@ function LoanForm({ loan, today, close, saving, commit }) {
     const updated = {
       ...(loan || {
         id: draftId,
-        payments: Array(+paid).fill("imported"),
+        autoPaid: manual === null,
+        payments: Array(+paid).fill(manual === null ? "assumed" : "imported"),
       }),
       ...schedule,
       ...finance,
@@ -282,7 +307,14 @@ function LoanForm({ loan, today, close, saving, commit }) {
             />
           </label>
           <small>
-            Count from the first EMI. Payment dates will be marked unknown.
+            {manual === null
+              ? "EMIs due through today are assumed paid. Change the count to track payments manually."
+              : "Manual tracking. Payment dates will be marked unknown."}
+            {manual !== null && (
+              <button type="button" onClick={() => setPaid(null)}>
+                Use automatic count
+              </button>
+            )}
           </small>
         </>
       ) : (
@@ -419,7 +451,17 @@ export default function Loans({
     }
   }
   function update(payments) {
-    return commit(loans.map((l) => (l === loan ? { ...l, payments } : l)));
+    return commit(
+      loans.map((l) =>
+        l === loan
+          ? {
+              ...l,
+              payments,
+              autoPaid: payments.length >= l.payments.length && automatic(l),
+            }
+          : l,
+      ),
+    );
   }
   const [status, filterStatus] = useState("All");
   const plans = React.useMemo(
@@ -529,6 +571,12 @@ export default function Loans({
                   <small>{money(p.paid)} paid</small>
                   <small>{money(p.left)} left</small>
                 </header>
+                {l.payments.includes("assumed") && (
+                  <small>
+                    {l.payments.filter((p) => p === "assumed").length} assumed
+                    paid · Review in History
+                  </small>
+                )}
                 {l.principal && (
                   <div className="principalLine">
                     <span>Principal left</span>
@@ -669,6 +717,29 @@ export default function Loans({
                     <b>{money(c.value)}</b>
                   </header>
                 ))}
+              <p>
+                {automatic(loan)
+                  ? "EMIs due through today are assumed paid until an add-on needs confirmation. Undoing a payment switches to manual tracking."
+                  : "Manual tracking is on. Automatic tracking fills in EMIs due through today."}
+              </p>
+              <button
+                disabled={saving}
+                onClick={() =>
+                  replace(
+                    asOf(
+                      {
+                        ...loan,
+                        autoPaid: !automatic(loan),
+                      },
+                      today,
+                    ),
+                  )
+                }
+              >
+                {automatic(loan)
+                  ? "Switch to manual tracking"
+                  : "Assume paid through today"}
+              </button>
               <div className="ledger">
                 {loan.payments
                   .map((p, i) => (
@@ -676,9 +747,11 @@ export default function Loans({
                       <div>
                         #{i + 1} · Due {pretty(due(loan, i))}
                         <small>
-                          {p === "imported"
-                            ? "Paid · date unknown"
-                            : "Paid " + pretty(p)}
+                          {p === "assumed"
+                            ? "Assumed paid"
+                            : p === "imported"
+                              ? "Paid · date unknown"
+                              : "Paid " + pretty(p)}
                         </small>
                       </div>
                       <b>{money(plan.rows[i].amount)}</b>

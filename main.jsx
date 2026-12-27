@@ -1,7 +1,7 @@
 import Admin from "./Admin";
 import { Recovery } from "./Email";
 import Loans from "./Loans";
-import { sampleLoans, loanEvents } from "./loans";
+import { sampleLoans, loanEvents, asOf } from "./loans";
 import { Landmark } from "lucide-react";
 import { Appearance, ThemeControls } from "./Appearance";
 import { Login, SignOut } from "./Login";
@@ -143,14 +143,18 @@ function App({ user, persist }) {
     [scope, setScope] = state("All"),
     [exportEMI, setExportEMI] = state(false);
   const include = scope !== "Subscriptions";
+  const displayLoans = React.useMemo(
+    () => (user.loans ?? []).map((loan) => asOf(loan, iso(today))),
+    [user.loans],
+  );
   const schedule = React.useMemo(
     () =>
       loanEvents(
-        user.loans ?? [],
+        displayLoans,
         m < today ? m : today,
         month(m, 1) > month(today, 13) ? month(m, 1) : month(today, 13),
       ),
-    [user.loans, m],
+    [displayLoans, m],
   );
   function combined(start, end) {
     const charges = scope === "EMIs" ? [] : events(filtered, start, end);
@@ -390,11 +394,20 @@ function App({ user, persist }) {
           <Loans
             focus={focus}
             clearFocus={() => setFocus(null)}
-            loans={user.loans ?? []}
+            loans={displayLoans}
             saving={saving}
             error={error}
             Modal={Modal}
-            save={(next) => commit(items, next)}
+            save={(next) => {
+              // Only persist the edited loan. Leave other derived histories untouched.
+              const original = new Map(
+                displayLoans.map((l, i) => [l, user.loans[i]]),
+              );
+              return commit(
+                items,
+                next.map((l) => original.get(l) ?? l),
+              );
+            }}
           />
         ) : (
           <>

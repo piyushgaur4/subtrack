@@ -216,3 +216,40 @@ assert.deepEqual(
   ),
   saved,
 );
+
+import { asOf, dueCount } from "./loans.js";
+const december = asOf(screenshotLoan, "2026-12-27");
+assert.equal(december.payments.length, 20);
+assert(december.payments.every((p) => p === "assumed"));
+assert.equal(screenshotLoan.payments.length, 0);
+assert(validLoans([december]));
+assert.equal(projection(december).outstanding, 5643568.63);
+assert.equal(projection(december).paid, 1178173);
+assert.equal(projection(december).next.when, "2027-01-05");
+assert.equal(asOf(december, "2027-01-05").payments.length, 21);
+assert.equal(
+  loanEvents([december], date("2026-12-01"), date("2026-12-31"))[0].paidOn,
+  "assumed",
+);
+assert.equal(dueCount(screenshotLoan, "2025-05-04"), 0);
+assert.equal(dueCount(screenshotLoan, "2050-01-01"), 180);
+assert.equal(dueCount({ start: "2024-01-31", months: 3 }, "2024-02-29"), 2);
+assert.equal(
+  dueCount({ start: "2024-01-02", months: 2, end: "2024-02-29" }, "2024-02-20"),
+  1,
+);
+for (const override of [
+  { payments: ["imported"] },
+  { payments: [], autoPaid: false },
+  { payments: ["assumed"], autoPaid: false },
+]) {
+  const corrected = { ...screenshotLoan, ...override };
+  assert.equal(asOf(corrected, "2026-12-27"), corrected);
+}
+assert.equal(
+  asOf(
+    { ...screenshotLoan, changes: [{ kind: "monthly", from: 3, value: 1000 }] },
+    "2026-12-27",
+  ).payments.length,
+  2,
+);

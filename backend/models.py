@@ -95,6 +95,7 @@ class Loan(Model):
     amount: float = Field(ge=0.01, le=999999999, allow_inf_nan=False)
     end: str | None = Field(default=None, pattern=r"^\d{4}-\d\d-\d\d$")
     months: int = Field(ge=1, le=600)
+    autoPaid: bool | None = None
     payments: list[str] = Field(max_length=600)
 
     @model_validator(mode="after")
@@ -142,7 +143,7 @@ class Loan(Model):
         if self.principal is not None:
             self.validate_balance()
         for payment in self.payments:
-            if payment != "imported":
+            if payment not in ("imported", "assumed"):
                 if not re.fullmatch(r"\d{4}-\d\d-\d\d", payment):
                     raise ValueError("Invalid payment")
                 Entry.calendar_date(payment)

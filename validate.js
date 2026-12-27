@@ -110,6 +110,7 @@ export function validLoans(loans) {
             (k) =>
               ![
                 "end",
+                "autoPaid",
                 "principal",
                 "rate",
                 "changes",
@@ -176,9 +177,12 @@ export function validLoans(loans) {
               +l.start.slice(5, 7) +
               1 ===
               l.months)) &&
+        (l.autoPaid === undefined || typeof l.autoPaid === "boolean") &&
         Array.isArray(l.payments) &&
         l.payments.length <= l.months &&
-        l.payments.every((p) => p === "imported" || validDate(p)),
+        l.payments.every(
+          (p) => p === "assumed" || p === "imported" || validDate(p),
+        ),
     ) &&
     new Set(loans.map((l) => l.id)).size === loans.length
   );

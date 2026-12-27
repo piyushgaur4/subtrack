@@ -115,7 +115,10 @@ export function Breakdown({ loan, highlight, open }) {
             </header>
             <small>
               {r.paidOn
-                ? "Paid" + (r.paidOn === "imported" ? "" : " " + when(r.paidOn))
+                ? r.paidOn === "assumed"
+                  ? "Assumed paid"
+                  : "Paid" +
+                    (r.paidOn === "imported" ? "" : " " + when(r.paidOn))
                 : r.when < iso(new Date())
                   ? "Overdue"
                   : "Scheduled"}
@@ -319,7 +322,8 @@ export function Adjust({ loan, save, saving, close }) {
                 name="date"
                 required
                 min={
-                  paid && loan.payments.at(-1) !== "imported"
+                  paid &&
+                  !["assumed", "imported"].includes(loan.payments.at(-1))
                     ? loan.payments.at(-1)
                     : "1900-01-01"
                 }
