@@ -1,117 +1,122 @@
-import Email from "./Email";
 import React, { useState } from "react";
-import { LockKeyhole } from "lucide-react";
+import { LockKeyhole, Mail } from "lucide-react";
+import Email from "./Email";
+
 export default function Password() {
-  const [signup, toggle] = useState(false),
-    [busy, set] = useState(false),
-    [error, warn] = useState("");
   const linking = location.hash === "#link-email";
-  const [enabled, enable] = useState(false),
-    [purpose, choose] = useState("");
-  React.useEffect(() => {
-    fetch("/api/mail", { cache: "no-store" })
-      .then((r) => r.json())
-      .then((data) => enable(data.enabled === true))
-      .catch(() => {});
-  }, []);
-  if (purpose) return <Email purpose={purpose} back={() => choose("")} />;
+  const [mode, choose] = useState(
+    location.hash === "#signup" ? "signup" : "signin",
+  );
+  const [busy, setBusy] = useState(false),
+    [error, warn] = useState("");
+  const details = React.useRef({ name: "", email: "" });
+  const [method, select] = useState("register");
+  function show(next) {
+    warn("");
+    choose(next);
+    if (location.hash === "#signup")
+      history.replaceState(null, "", location.pathname + location.search);
+  }
   async function submit(e) {
     e.preventDefault();
     const form = new FormData(e.currentTarget);
-    const pass = form.get("password");
-    if (signup && pass !== form.get("repeat"))
-      return warn("Passwords do not match.");
-    set(true);
+    setBusy(true);
     warn("");
     try {
-      const response = await fetch("/api/password", {
+      const res = await fetch("/api/password", {
         method: "POST",
-        headers: { "content-type": "application/json", "x-subtrack": "1" },
+        headers: { "Content-Type": "application/json", "X-SubTrack": "1" },
         body: JSON.stringify({
-          handle: form.get("handle").toLowerCase(),
-          pass,
-          action: signup ? "signup" : "signin",
+          handle: form.get("handle").trim().toLowerCase(),
+          pass: form.get("password"),
+          action: "signin",
         }),
       });
-      if (response.ok) {
+      if (res.ok) {
         location.reload();
         return;
       }
       warn(
         {
-          400: "Check the username and password requirements.",
-          401: "Incorrect username or password.",
-          409: "Choose a different username.",
-          429: "Too many attempts. Try again in 15 minutes.",
-        }[response.status] || "Sign-in is unavailable. Try again later.",
+          400: "Check your email or username and password.",
+          401: "Incorrect sign-in details. If you registered with a code, choose email OTP.",
+          429: "Too many attempts. Please wait 15 minutes.",
+        }[res.status] || "Sign-in is unavailable. Please try again.",
       );
     } catch {
       warn("Check your connection and try again.");
+    } finally {
+      setBusy(false);
     }
-    set(false);
   }
+  if (mode === "signup")
+    return (
+      <>
+        <h1>Create an account</h1>
+        <div className="joinMethods" role="group" aria-label="Sign-up method">
+          <button
+            disabled={busy}
+            aria-pressed={method === "register"}
+            onClick={() => select("register")}
+          >
+            <LockKeyhole />
+            Password
+          </button>
+          <button
+            disabled={busy}
+            aria-pressed={method === "signup"}
+            onClick={() => select("signup")}
+          >
+            <Mail />
+            Email OTP
+          </button>
+        </div>
+        <Email
+          key={method}
+          details={details}
+          purpose={method}
+          back={() => show("signin")}
+          onBusy={setBusy}
+        />
+      </>
+    );
+  if (mode !== "signin")
+    return (
+      <Email
+        purpose={mode}
+        back={() => show("signin")}
+        create={() => show("signup")}
+      />
+    );
   return (
-    <form onSubmit={submit} key={String(signup)}>
-      <h1>
-        {signup
-          ? "Create an account"
-          : linking
-            ? "Link your email"
-            : "Welcome back"}
-      </h1>
+    <form onSubmit={submit}>
+      <h1>{linking ? "Link your email" : "Welcome back"}</h1>
       <p>
-        {signup
-          ? "Track subscriptions, recharges and EMIs across your devices."
-          : linking
-            ? "Sign in with your SubTrack username and password. Then verify the email you want to use for OTP login."
-            : "Sign in to track renewals and EMI payments."}
+        {linking
+          ? "Sign in to verify your email on your existing account."
+          : "Sign in to track renewals and EMI payments."}
       </p>
       <label>
-        Username
+        Email or username
         <input
           name="handle"
-          required
-          pattern="[A-Za-z0-9_\-]{3,32}"
           autoComplete="username"
-          maxLength={32}
-          placeholder="Your username"
+          required
+          maxLength={254}
+          autoCapitalize="none"
         />
       </label>
-      {signup && (
-        <small>Use 3–32 letters, numbers, underscores or hyphens.</small>
-      )}
       <label>
         Password
         <input
           type="password"
           name="password"
-          autoComplete={signup ? "new-password" : "current-password"}
-          placeholder="At least 12 characters"
           required
           minLength={12}
           maxLength={128}
+          autoComplete="current-password"
         />
       </label>
-      {signup && (
-        <>
-          <label>
-            Confirm password
-            <input
-              type="password"
-              name="repeat"
-              required
-              autoComplete="new-password"
-              minLength={12}
-              maxLength={128}
-            />
-          </label>
-          <small>
-            {enabled
-              ? "After signup, verify your email in Settings for OTP login and password recovery."
-              : "Keep your password safe. Email recovery isn’t available."}
-          </small>
-        </>
-      )}
       {error && (
         <p role="alert" className="saveError">
           {error}
@@ -119,45 +124,33 @@ export default function Password() {
       )}
       <button disabled={busy} className="primary">
         <LockKeyhole />
-        {busy ? "Please wait…" : signup ? "Create account" : "Sign in"}
+        {busy ? "Signing in…" : "Sign in"}
       </button>
-      {enabled && !signup && !linking && (
-        <>
-          <button
-            type="button"
-            className="outline"
-            disabled={busy}
-            onClick={() => choose("login")}
-          >
-            Sign in with email OTP
-          </button>
-          <button type="button" disabled={busy} onClick={() => choose("reset")}>
-            Forgot password?
-          </button>
-        </>
-      )}
-      {linking && (
+      {!linking && (
         <button
           type="button"
-          onClick={() => {
-            history.replaceState(null, "", location.pathname + location.search);
-            location.reload();
-          }}
+          disabled={busy}
+          className="outline"
+          onClick={() => show("login")}
         >
-          Back to sign in
+          <Mail />
+          Sign in with email OTP
         </button>
       )}
+      <button type="button" disabled={busy} onClick={() => show("reset")}>
+        Forgot password?
+      </button>
       <button
         type="button"
         disabled={busy}
+        className="outline"
         onClick={() => {
-          warn("");
-          toggle(!signup);
+          if (linking)
+            history.replaceState(null, "", location.pathname + location.search);
+          show("signup");
         }}
       >
-        {signup
-          ? "Already registered? Sign in"
-          : "New to SubTrack? Create an account"}
+        New to SubTrack? Create an account
       </button>
     </form>
   );

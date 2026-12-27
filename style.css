@@ -1223,3 +1223,19 @@ body .loanGrid .late {
   width: 100%;
   margin: 14px 0;
 }
+.joinMethods {
+  display: flex;
+  background: var(--line);
+  padding: 4px;
+  border-radius: 12px;
+  margin: 20px 0 12px;
+  gap: 3px;
+}
+.gate .joinMethods button {
+  margin: 0;
+  padding: 11px 4px;
+}
+.joinMethods [aria-pressed="true"] {
+  background: var(--green);
+  color: white;
+}

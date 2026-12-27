@@ -1,6 +1,18 @@
 import React, { useState } from "react";
 import { Mail } from "lucide-react";
-export default function Email({ purpose, back }) {
+export default function Email({
+  purpose,
+  back,
+  create,
+  onBusy,
+  details,
+  initialEmail,
+}) {
+  const registering = purpose === "register",
+    signup = purpose === "signup",
+    joining = registering || signup;
+  const [name, setName] = useState(details?.current.name || ""),
+    [draft, setDraft] = useState(initialEmail || details?.current.email || "");
   const [address, setAddress] = useState(""),
     [busy, setBusy] = useState(false),
     [error, warn] = useState(""),
@@ -37,6 +49,7 @@ export default function Email({ purpose, back }) {
     const element = resend ? e.currentTarget.form : e.currentTarget;
     const form = new FormData(element);
     const data = { purpose, email: address || form.get("email") };
+    if (joining) data.name = name.trim();
     if (resend && link) data.resend_token = resendToken.current;
     if (address && !resend) data.code = form.get("code");
     if (!resend && form.has("password")) data.password = form.get("password");
@@ -44,6 +57,7 @@ export default function Email({ purpose, back }) {
       return warn("Passwords do not match.");
     notify(false);
     setBusy(true);
+    onBusy?.(true);
     warn("");
     try {
       const r = await fetch("/api/mail", {
@@ -55,6 +69,15 @@ export default function Email({ purpose, back }) {
       if (r.status === 429 && r.headers.has("Retry-After"))
         cooldown(Number(r.headers.get("Retry-After")));
       if (r.ok) {
+        if (joining && r.status === 201) {
+          if (r.headers.get("X-Welcome-Status") === "failed") {
+            finish(true);
+            return;
+          }
+          history.replaceState(null, "", location.pathname + location.search);
+          location.reload();
+          return;
+        }
         if (!address || resend) {
           setAddress(data.email);
           cooldown(60);
@@ -66,15 +89,20 @@ export default function Email({ purpose, back }) {
       } else
         warn(
           {
-            400: address
-              ? "Code invalid or expired. Check the code or request another."
-              : "Check your email and password.",
+            400:
+              joining && !address
+                ? "Check your name, email and sign-up details."
+                : address
+                  ? "Code invalid or expired. Check the code or request another."
+                  : "Check your email and password.",
             401: "Check your current password or sign in again.",
             403: link
               ? "Start over and confirm your password again."
               : "Open the main SubTrack site and try again. This request was blocked.",
             503: "The sign-in service is temporarily unavailable. Please try again shortly.",
-            409: "Unable to link this address. Check your settings.",
+            409: joining
+              ? "This email already has an account. Sign in or reset your password."
+              : "Unable to link this address. Check your settings.",
             502: "The mail service could not send your code. Wait one minute and try again.",
             429: "Too many requests. Wait a minute before resending, or try again in 15 minutes.",
           }[r.status] ||
@@ -84,13 +112,26 @@ export default function Email({ purpose, back }) {
       warn("Check your connection and try again.");
     } finally {
       setBusy(false);
+      onBusy?.(false);
     }
   }
+  if (done && joining)
+    return (
+      <>
+        <p role="status">
+          Account created. We couldn’t send your welcome email. You can still
+          use SubTrack.
+        </p>
+        <button className="primary" onClick={() => location.replace("/")}>
+          Open SubTrack
+        </button>
+      </>
+    );
   if (done)
     return (
       <>
         <p role="status">
-          Password reset. Sign in with your username and new password.
+          Password reset. Sign in with your email and new password.
         </p>
         <button className="primary" onClick={back}>
           Back to sign in
@@ -99,17 +140,33 @@ export default function Email({ purpose, back }) {
     );
   return (
     <form className="mailForm" onSubmit={submit} key={address}>
-      <h2>{title}</h2>
+      {!joining && <h2>{title}</h2>}
+      {joining && !address && (
+        <label>
+          Name
+          <input
+            name="name"
+            autoComplete="name"
+            required
+            maxLength={80}
+            value={name}
+            onChange={(e) => {
+              setName(e.target.value);
+              details.current.name = e.target.value;
+            }}
+          />
+        </label>
+      )}
       {address ? (
         <>
           <p role="status">
-            {link ? "Check" : "If this address is verified, check"}{" "}
+            {link || signup ? "Check" : "If this address is verified, check"}{" "}
             <b>{address}</b> for your six-digit code. It expires in 10 minutes.
           </p>
           {resent && (
             <p role="status">New code requested. Use only the latest email.</p>
           )}
-          {!link && <p>Only linked email addresses receive codes.</p>}
+          {!link && !signup && <p>Use your registered email address.</p>}
           <label>
             One-time code
             <input
@@ -125,16 +182,23 @@ export default function Email({ purpose, back }) {
         </>
       ) : (
         <>
-          <p>
-            {link
-              ? "Link an email for sign-in and password recovery. Choose an address you’ll keep."
-              : "Use the email you verified in SubTrack. If you haven’t linked it yet, sign in with your username first."}
-          </p>
+          {!joining && (
+            <p>
+              {link
+                ? "Link an email for sign-in and password recovery. Choose an address you’ll keep."
+                : "Enter the email you used to register or linked in Settings."}
+            </p>
+          )}
           <label>
             Email address
             <input
               type="email"
               name="email"
+              value={draft}
+              onChange={(e) => {
+                setDraft(e.target.value);
+                if (details) details.current.email = e.target.value;
+              }}
               required
               autoComplete="email"
               maxLength={254}
@@ -142,9 +206,13 @@ export default function Email({ purpose, back }) {
           </label>
         </>
       )}
-      {((link && !address) || (reset && address)) && (
+      {(registering || (link && !address) || (reset && address)) && (
         <label>
-          {reset ? "New password" : "Current password"}
+          {registering
+            ? "Password"
+            : reset
+              ? "New password"
+              : "Current password"}
           <input
             type="password"
             name="password"
@@ -152,7 +220,9 @@ export default function Email({ purpose, back }) {
             minLength={12}
             maxLength={128}
             placeholder="At least 12 characters"
-            autoComplete={reset ? "new-password" : "current-password"}
+            autoComplete={
+              reset || registering ? "new-password" : "current-password"
+            }
           />
         </label>
       )}
@@ -169,6 +239,12 @@ export default function Email({ purpose, back }) {
           />
         </label>
       )}
+      {signup && !address && (
+        <p>
+          We’ll email you a six-digit code to verify your address. No password
+          needed.
+        </p>
+      )}
       {error && (
         <p role="alert" className="saveError">
           {error}
@@ -179,15 +255,19 @@ export default function Email({ purpose, back }) {
         <Mail />
         {busy
           ? "Please wait…"
-          : !address
-            ? reset
-              ? "Email reset code"
-              : "Send code"
-            : link
-              ? "Verify email"
-              : reset
-                ? "Reset password"
-                : "Sign in"}
+          : registering
+            ? "Create account"
+            : signup && address
+              ? "Verify and create account"
+              : !address
+                ? reset
+                  ? "Email reset code"
+                  : "Send code"
+                : link
+                  ? "Verify email"
+                  : reset
+                    ? "Reset password"
+                    : "Sign in"}
       </button>
       {address && (
         <button
@@ -214,7 +294,7 @@ export default function Email({ purpose, back }) {
           Start over
         </button>
       )}
-      {!link && (
+      {!link && !joining && (
         <button
           className="outline"
           type="button"
@@ -228,8 +308,17 @@ export default function Email({ purpose, back }) {
         </button>
       )}
       <button type="button" disabled={busy} onClick={back}>
-        {link ? "Cancel" : "Back to password sign-in"}
+        {link
+          ? "Cancel"
+          : joining
+            ? "Already registered? Sign in"
+            : "Back to password sign-in"}
       </button>
+      {create && (
+        <button type="button" disabled={busy} onClick={create}>
+          Create an account
+        </button>
+      )}
     </form>
   );
 }
@@ -239,7 +328,11 @@ export function Recovery({ user, autoOpen }) {
   if (user.verifiedEmail)
     return <p className="mailForm">Verified email · {user.verifiedEmail}</p>;
   return open ? (
-    <Email purpose="link" back={() => toggle(false)} />
+    <Email
+      initialEmail={user.emailAddress}
+      purpose="link"
+      back={() => toggle(false)}
+    />
   ) : (
     <button className="outline verifyEmail" onClick={() => toggle(true)}>
       <Mail />

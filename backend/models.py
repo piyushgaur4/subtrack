@@ -10,9 +10,17 @@ class Model(BaseModel):
 
 
 class Credentials(Model):
-    handle: str = Field(pattern=r"^[a-z0-9_-]{3,32}$")
-    action: Literal["signin", "signup"]
+    handle: str = Field(min_length=3, max_length=254)
+    action: Literal["signin"]
     secret: str = Field(alias="pass", min_length=12, max_length=128, repr=False)
+
+    @model_validator(mode="after")
+    def identifier(self):
+        if self.action == "signin" and "@" in self.handle:
+            self.handle = self.handle.strip().lower()
+        elif not re.fullmatch(r"[a-z0-9_-]{3,32}", self.handle):
+            raise ValueError("Invalid username")
+        return self
 
 
 class Entry(Model):

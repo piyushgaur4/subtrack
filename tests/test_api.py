@@ -37,11 +37,21 @@ def fixture(monkeypatch):
         TestClient(app, base_url=ORIGIN, headers=HEADERS) as a,
         TestClient(app, base_url=ORIGIN, headers=HEADERS) as b,
     ):
+        a.test_db = b.test_db = db
         yield a, b, db
     app.dependency_overrides.clear()
 
 
 def auth(c, action="signup", handle="example", secret="example test phrase"):
+    # Seed a pre-migration account to exercise username compatibility.
+    if action == "signup":
+        from api.index import derive
+
+        c.test_db.save(
+            path("credentials", handle),
+            {"salt": "test", "verifier": derive(secret, "test")},
+        )
+        action = "signin"
     return c.post(
         "/api/password", json={"handle": handle, "action": action, "pass": secret}
     )
@@ -303,3 +313,129 @@ def test_resend(fixture, monkeypatch):
         post(b, "reset", code=sent[5], password="new example password").status_code
         == 204
     )
+
+
+@pytest.fixture
+def outbox(monkeypatch):
+    messages = []
+    for k in ("OTP_SECRET", "SMTP_HOST", "SMTP_PASSWORD"):
+        monkeypatch.setenv(k, "s" * 48)
+    monkeypatch.setenv("SMTP_USER", "sender@example.org")
+
+    class SMTP:
+        def __init__(self, *args, **kwargs):
+            pass
+
+        def login(self, *args):
+            pass
+
+        def send_message(self, msg):
+            messages.append(msg)
+
+        def close(self):
+            pass
+
+    monkeypatch.setattr("backend.mail.smtplib.SMTP_SSL", SMTP)
+    return messages
+
+
+def test_signup_password(fixture, outbox):
+    a, b, db = fixture
+    body = {
+        "purpose": "register",
+        "name": "Asha G",
+        "email": "Asha@Example.org",
+        "password": "strong test password",
+    }
+    assert a.post("/api/mail", json={**body, "name": " "}).status_code == 400
+    assert (
+        a.post(
+            "/api/password",
+            json={"handle": "foo", "action": "signup", "pass": body["password"]},
+        ).status_code
+        == 400
+    )
+    result = a.post("/api/mail", json=body)
+    assert (
+        result.status_code == 201 and result.headers["X-Welcome-Status"] == "accepted"
+    )
+    assert len(outbox) == 1 and outbox[0]["Subject"] == "Welcome to SubTrack"
+    assert outbox[0]["To"] == "asha@example.org"
+    assert body["password"] not in repr(db.rows) + outbox[0].get_content()
+    assert a.get("/api/account").json()["email"] == "Asha G"
+    assert (
+        b.post("/api/mail", json={**body, "email": "asha@example.org"}).status_code
+        == 409
+    )
+    assert (
+        b.post(
+            "/api/mail",
+            json={"purpose": "signup", "email": body["email"], "name": "Other"},
+        ).status_code
+        == 409
+    )
+    assert len(outbox) == 1
+    assert auth(b, "signin", "asha@example.org", body["password"]).status_code == 204
+    assert b.get("/api/account").json()["emailAddress"] == "asha@example.org"
+
+
+def test_signup_code(fixture, outbox):
+    a, b, db = fixture
+    address = "user@example.org"
+    data = {"email": address, "name": "Sam", "purpose": "signup"}
+    assert a.post("/api/mail", json=data).status_code == 202
+    assert len(outbox) == 1 and outbox[0]["To"] == address
+    code = outbox[0].get_content().splitlines()[2]
+    assert code.isdigit() and len(code) == 6
+    assert a.get("/api/account").status_code == 401
+    assert db.read(path("emails", address))[0] is None
+    bad = "000000" if code != "000000" else "111111"
+    assert a.post("/api/mail", json={**data, "code": bad}).status_code == 400
+    assert len(outbox) == 1
+    assert a.post("/api/mail", json={**data, "code": code}).status_code == 201
+    assert len(outbox) == 2 and outbox[1]["Subject"] == "Welcome to SubTrack"
+    assert a.get("/api/account").json()["verifiedEmail"] == address
+    assert b.post("/api/mail", json={**data, "code": code}).status_code == 409
+    assert len(outbox) == 2
+    assert auth(b, "signin", address).status_code == 401
+    login = {"email": address, "purpose": "login"}
+    assert b.post("/api/mail", json=login).status_code == 202
+    assert (
+        b.post(
+            "/api/mail",
+            json={**login, "code": outbox[-1].get_content().splitlines()[2]},
+        ).status_code
+        == 204
+    )
+    assert b.get("/api/account").json()["email"] == "Sam"
+    reset = {"email": address, "purpose": "reset"}
+    assert b.post("/api/mail", json=reset).status_code == 202
+    assert (
+        b.post(
+            "/api/mail",
+            json={
+                **reset,
+                "code": outbox[-1].get_content().splitlines()[2],
+                "password": "changed password",
+            },
+        ).status_code
+        == 204
+    )
+    assert auth(a, "signin", address, "changed password").status_code == 204
+
+
+def test_signup_failure(fixture, outbox, monkeypatch):
+    a, _, db = fixture
+
+    def fail(*args):
+        raise OSError
+
+    monkeypatch.setattr("backend.mail.send", fail)
+    body = {"purpose": "signup", "name": "Sam", "email": "sam@example.org"}
+    assert a.post("/api/mail", json=body).status_code == 502
+    assert db.read(path("emails", body["email"]))[0] is None
+    res = a.post(
+        "/api/mail", json={**body, "purpose": "register", "password": "test passphrase"}
+    )
+    assert res.status_code == 201 and res.headers["X-Welcome-Status"] == "failed"
+    assert a.get("/api/account").status_code == 200

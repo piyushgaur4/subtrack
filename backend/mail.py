@@ -19,6 +19,7 @@ from backend.models import Model
 from backend.store import path
 
 SUBJECTS = {
+    "signup": "Create your SubTrack account",
     "link": "Verify your email",
     "login": "Sign in",
     "reset": "Reset your password",
@@ -33,7 +34,8 @@ def enabled():
 
 
 class EmailAction(Model):
-    purpose: Literal["link", "login", "reset"]
+    purpose: Literal["link", "login", "reset", "signup", "register"]
+    name: str | None = Field(default=None, min_length=1, max_length=80)
     email: str = Field(max_length=254)
     resend_token: str | None = Field(
         default=None, pattern=r"^[a-f0-9]{64}$", repr=False
@@ -59,10 +61,20 @@ class EmailAction(Model):
 
     @model_validator(mode="after")
     def check_password(self):
+        if self.purpose in ("signup", "register"):
+            if not self.name or not self.name.strip() or not self.name.isprintable():
+                raise ValueError("Enter your name")
+            self.name = self.name.strip()
+            if self.purpose == "register" and self.code:
+                raise ValueError("Unexpected code")
+        elif self.name is not None:
+            raise ValueError("Unexpected name")
         if self.resend_token and (self.purpose != "link" or self.code):
             raise ValueError("Unexpected resend token")
-        need = (self.purpose == "link" and not self.code and not self.resend_token) or (
-            self.purpose == "reset" and self.code is not None
+        need = (
+            self.purpose == "register"
+            or (self.purpose == "link" and not self.code and not self.resend_token)
+            or (self.purpose == "reset" and self.code is not None)
         )
         if bool(self.password) != need:
             raise ValueError("Check password")
@@ -73,10 +85,18 @@ def send(address, purpose, code):
     msg = EmailMessage()
     msg["From"] = f"SubTrack Accounts <{os.environ['SMTP_USER']}>"
     msg["To"] = address
-    msg["Subject"] = "SubTrack · " + SUBJECTS[purpose]
-    msg.set_content(
-        f"{SUBJECTS[purpose]} with this SubTrack code:\n\n{code}\n\nIt expires in 10 minutes. Never share this code. If you didn't request it, ignore this message."
-    )
+    if purpose == "welcome":
+        msg["Subject"] = "Welcome to SubTrack"
+        msg.set_content(
+            "Welcome to SubTrack! Your account is ready. Add your first subscription or loan and track your next payment.\n\nOpen SubTrack: "
+            + os.environ["APP_ORIGIN"]
+            + "\n\nIf you did not create this account, use Forgot password on the sign-in page to secure it."
+        )
+    else:
+        msg["Subject"] = "SubTrack · " + SUBJECTS[purpose]
+        msg.set_content(
+            f"{SUBJECTS[purpose]} with this SubTrack code:\n\n{code}\n\nIt expires in 10 minutes. Never share this code. If you didn't request it, ignore this message."
+        )
     server = smtplib.SMTP_SSL(
         os.environ["SMTP_HOST"], 465, timeout=12, context=ssl.create_default_context()
     )
@@ -179,7 +199,7 @@ def challenge(db, action, handle, revision, now, tasks, ref):
             raise HTTPException(429)
         if not handle:
             event(ref, action.purpose, "skipped_unverified")
-        elif action.purpose == "link":
+        elif action.purpose in ("link", "signup"):
             if not deliver(action.email, action.purpose, code, ref):
                 raise HTTPException(502)
         else:

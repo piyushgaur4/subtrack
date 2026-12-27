@@ -51,6 +51,12 @@ def session_key(secret):
     return path("sessions", digest(secret))
 
 
+def credential_key(handle):
+    # New accounts use a single conditional write for uniqueness and credentials.
+    # Legacy email records still point at a separate username record.
+    return path("emails" if "@" in handle else "credentials", handle)
+
+
 def user_for(request, db):
     secret = request.cookies.get(SESSION)
     if not secret:
@@ -59,10 +65,14 @@ def user_for(request, db):
     if not user or user["until"] <= now():
         raise HTTPException(401)
     if user["id"].startswith("local:"):
-        entry, _ = db.read(path("credentials", user["login"]))
+        entry, _ = db.read(credential_key(user["login"]))
         if not entry or entry.get("revision", 0) != user.get("revision", 0):
             raise HTTPException(401)
-        user["verifiedEmail"] = entry.get("email")
+        user["verifiedEmail"] = (
+            entry.get("email") if entry.get("verified", True) else None
+        )
+        user["name"] = entry.get("name")
+        user["emailAddress"] = entry.get("email")
     return user
 
 
@@ -174,14 +184,18 @@ def password(request: Request, credentials: Credentials, db=storage_dependency):
     )
     throttle(db, "ip:" + ip.split(",")[0].strip(), 25)
     throttle(db, "user:" + handle, 10)
-    key = path("credentials", handle)
+    if "@" in handle:
+        binding, _ = db.read(path("emails", handle))
+        handle = binding["handle"] if binding else handle
+    key = credential_key(handle)
     entry, _ = db.read(key)
-    salt = entry["salt"] if entry else secrets.token_urlsafe(32)
+    if "@" in credentials.handle and (
+        not entry or entry.get("email") != credentials.handle
+    ):
+        entry = None
+    salt = (entry or {}).get("salt") or secrets.token_urlsafe(32)
     verifier = derive(credentials.secret, salt)
-    if credentials.action == "signup":
-        if entry or not db.save(key, {"salt": salt, "verifier": verifier}):
-            raise HTTPException(409)
-    elif not entry or not hmac.compare_digest(verifier, entry["verifier"]):
+    if not entry or not hmac.compare_digest(verifier, entry.get("verifier", "")):
         raise HTTPException(401)
     return begin(
         db,
@@ -195,6 +209,38 @@ def password(request: Request, credentials: Credentials, db=storage_dependency):
 @app.get("/api/mail")
 def mail_status():
     return {"enabled": mail.enabled()}
+
+
+def register(db, action, tasks, ref):
+    address = action.email
+    key = path("emails", address)
+    if db.read(key)[0]:
+        raise HTTPException(409)
+    if not action.code:
+        throttle(db, "mail-send:" + address, 5)
+    verified = action.purpose == "signup"
+    entry = {
+        "handle": address,
+        "email": address,
+        "name": action.name,
+        "verified": verified,
+    }
+    if verified:
+        mail.challenge(db, action, address, 0, now(), tasks, ref)
+        if not action.code:
+            return Response(status_code=202)
+    else:
+        salt = secrets.token_urlsafe(32)
+        entry.update(salt=salt, verifier=derive(action.password, salt))
+    if not db.save(key, entry):
+        raise HTTPException(409)
+    # A welcome failure must never undo registration or trigger a second signup.
+    accepted = mail.deliver(address, "welcome", None, ref)
+    response = Response(
+        status_code=201,
+        headers={"X-Welcome-Status": "accepted" if accepted else "failed"},
+    )
+    return begin(db, "local:" + address, address, response)
 
 
 @app.post("/api/mail")
@@ -216,6 +262,8 @@ def email_action(
         or "local"
     )
     throttle(db, "mail-ip:" + ip.split(",")[0].strip(), 30)
+    if action.purpose in ("signup", "register"):
+        return register(db, action, tasks, request.state.ref)
     index = path("emails", action.email)
     binding, _ = db.read(index)
     if action.purpose == "link":
@@ -227,11 +275,18 @@ def email_action(
             raise HTTPException(409)
     else:
         handle = binding["handle"] if binding else None
-    key = path("credentials", handle or "!")
+    key = credential_key(handle or "!")
     entry, etag = db.read(key)
     revision = (entry or {}).get("revision", 0)
     if action.purpose == "link":
-        if not entry or entry.get("email") or revision != user.get("revision", 0):
+        if (
+            not entry
+            or (
+                entry.get("email")
+                and (entry.get("verified", True) or entry["email"] != action.email)
+            )
+            or revision != user.get("revision", 0)
+        ):
             raise HTTPException(403)
         if not action.code and not action.resend_token:
             throttle(db, "user:" + handle, 10)
@@ -256,10 +311,14 @@ def email_action(
         if not binding and not db.save(index, {"handle": handle}):
             raise HTTPException(409)
         entry["email"] = action.email
+        entry["verified"] = True
     else:
         salt = secrets.token_urlsafe(32)
         entry.update(
-            salt=salt, verifier=derive(action.password, salt), revision=revision + 1
+            salt=salt,
+            verifier=derive(action.password, salt),
+            revision=revision + 1,
+            verified=True,
         )
     if not db.save(key, entry, etag):
         raise HTTPException(409)
@@ -274,7 +333,8 @@ def account(request: Request, db=storage_dependency):
         "local": user["id"].startswith("local:"),
         "verifiedEmail": user.get("verifiedEmail"),
         "mailEnabled": mail.enabled(),
-        "email": "@" + user["login"],
+        "email": user.get("name") or "@" + user["login"],
+        "emailAddress": user.get("emailAddress"),
         "version": row["version"] if row else 1,
         "items": row["items"] if row else None,
         "loans": (row or {}).get("loans", []),
