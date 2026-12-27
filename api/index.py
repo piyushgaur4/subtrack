@@ -4,6 +4,7 @@ import base64
 import hashlib
 import hmac
 import json
+import logging
 import os
 import secrets
 import time
@@ -20,6 +21,8 @@ from backend.icons import lookup, nightly
 from backend.models import Credentials, IconNames, Update
 from backend.store import path, storage
 
+# Avoid HTTP client logs exposing private storage object paths.
+logging.getLogger("httpx").setLevel(logging.WARNING)
 storage_dependency = Depends(storage)
 app = FastAPI(title="SubTrack", docs_url=None, redoc_url=None, openapi_url=None)
 SESSION = "__Host-subtrack"
@@ -82,6 +85,23 @@ async def invalid(request, exc):
 
 
 @app.middleware("http")
+async def with_reference(request: Request, call_next):
+    if request.method != "POST" or request.url.path != "/api/mail":
+        return await protect(request, call_next)
+    ref = secrets.token_hex(8)
+    request.state.ref = ref
+    result = await protect(request, call_next)
+    result.headers["X-OTP-Reference"] = ref
+    result.headers["Cache-Control"] = "private, no-store"
+    mail.event(
+        ref,
+        getattr(request.state, "purpose", "unknown"),
+        "response",
+        status=result.status_code,
+    )
+    return result
+
+
 async def protect(request: Request, call_next):
     if request.method not in ("GET", "HEAD"):
         if (
@@ -184,6 +204,10 @@ def email_action(
     tasks: BackgroundTasks,
     db=storage_dependency,
 ):
+    request.state.purpose = action.purpose
+    mail.event(
+        request.state.ref, action.purpose, "verify" if action.code else "request"
+    )
     if not mail.enabled():
         raise HTTPException(503)
     ip = (
@@ -219,7 +243,7 @@ def email_action(
         handle = None
     if not action.code:
         throttle(db, "mail-send:" + action.email, 5)
-    mail.challenge(db, action, handle, revision, now(), tasks)
+    mail.challenge(db, action, handle, revision, now(), tasks, request.state.ref)
     if not action.code:
         return Response(status_code=202)
     if action.purpose == "login":

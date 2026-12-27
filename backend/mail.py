@@ -1,11 +1,13 @@
 """Email verification for local SubTrack accounts. Never log codes or addresses."""
 
 import hmac
+import json
 import os
 import re
 import secrets
 import smtplib
 import ssl
+import time
 from email.message import EmailMessage
 from typing import Literal
 
@@ -69,18 +71,55 @@ def send(address, purpose, code):
     msg.set_content(
         f"{SUBJECTS[purpose]} with this SubTrack code:\n\n{code}\n\nIt expires in 10 minutes. Never share this code. If you didn't request it, ignore this message."
     )
-    with smtplib.SMTP_SSL(
+    server = smtplib.SMTP_SSL(
         os.environ["SMTP_HOST"], 465, timeout=12, context=ssl.create_default_context()
-    ) as server:
+    )
+    try:
         server.login(os.environ["SMTP_USER"], os.environ["SMTP_PASSWORD"])
         server.send_message(msg)
+    finally:
+        # A failed QUIT after DATA was accepted must not report a failed send.
+        server.close()
 
 
-def deliver(address, purpose, code):
+def event(ref, purpose, outcome, **details):
+    print(
+        json.dumps(
+            {
+                "component": "subtrack.otp",
+                "ref": ref,
+                "purpose": purpose,
+                "event": outcome,
+                **details,
+            },
+            separators=(",", ":"),
+        ),
+        flush=True,
+    )
+
+
+def deliver(address, purpose, code, ref):
+    start = time.monotonic()
+    event(ref, purpose, "smtp_started")
     try:
         send(address, purpose, code)
-    except (OSError, smtplib.SMTPException):
-        print("OTP delivery failed")
+    except Exception as exc:  # noqa: BLE001 - never expose provider messages or addresses
+        status = getattr(exc, "smtp_code", None)
+        if isinstance(exc, smtplib.SMTPRecipientsRefused) and exc.recipients:
+            status = next(iter(exc.recipients.values()))[0]
+        event(
+            ref,
+            purpose,
+            "smtp_failed",
+            reason=type(exc).__name__,
+            smtp_status=status if isinstance(status, int) else None,
+            elapsed_ms=int((time.monotonic() - start) * 1000),
+        )
+        return False
+    event(
+        ref, purpose, "smtp_accepted", elapsed_ms=int((time.monotonic() - start) * 1000)
+    )
+    return True
 
 
 def signature(key, nonce, code):
@@ -89,7 +128,7 @@ def signature(key, nonce, code):
     ).hex()
 
 
-def challenge(db, action, handle, revision, now, tasks):
+def challenge(db, action, handle, revision, now, tasks, ref):
     key = path(
         "otp",
         f"{action.purpose}:{action.email}:{handle if action.purpose == 'link' else ''}",
@@ -110,8 +149,14 @@ def challenge(db, action, handle, revision, now, tasks):
         }
         if not db.save(key, record, etag):
             raise HTTPException(429)
-        if handle:
-            tasks.add_task(deliver, action.email, action.purpose, code)
+        if not handle:
+            event(ref, action.purpose, "skipped_unverified")
+        elif action.purpose == "link":
+            if not deliver(action.email, action.purpose, code, ref):
+                raise HTTPException(502)
+        else:
+            event(ref, action.purpose, "queued")
+            tasks.add_task(deliver, action.email, action.purpose, code, ref)
         return
     if not record or record["sent"] + 600000 <= now or record["tries"] <= 0:
         raise HTTPException(400)

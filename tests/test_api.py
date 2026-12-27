@@ -204,3 +204,52 @@ def test_expiry_and_attempts(fixture, monkeypatch):
     later = now() + 601000
     monkeypatch.setattr("api.index.now", lambda: later)
     assert post(code=sent[-1][2]) == 400
+
+
+def test_mail_audit(fixture, monkeypatch, capsys):
+    import json
+    import smtplib
+
+    a, b, _ = fixture
+    for k in ("OTP_SECRET", "SMTP_USER", "SMTP_HOST", "SMTP_PASSWORD"):
+        monkeypatch.setenv(k, "secret" * 8)
+    sent = []
+    address = "personal@example.org"
+
+    def fail(to, purpose, code):
+        sent.append(code)
+        raise smtplib.SMTPAuthenticationError(535, f"{address} {code} secret")
+
+    monkeypatch.setattr("backend.mail.send", fail)
+
+    def post(c, purpose, **fields):
+        r = c.post("/api/mail", json={"email": address, "purpose": purpose, **fields})
+        lines = capsys.readouterr().out
+        assert address not in lines and "secret" not in lines and "phrase" not in lines
+        rows = [
+            json.loads(line) for line in lines.splitlines() if "subtrack.otp" in line
+        ]
+        assert rows and all(row["ref"] == r.headers["X-OTP-Reference"] for row in rows)
+        assert all(row["purpose"] == purpose for row in rows)
+        return r, {row["event"]: row for row in rows}
+
+    r, events = post(b, "login")
+    assert r.status_code == 202 and "skipped_unverified" in events and not sent
+    assert auth(a).status_code == 204
+    r, events = post(a, "link", password="example test phrase")
+    assert r.status_code == 502
+    assert events["smtp_failed"]["smtp_status"] == 535
+    assert events["smtp_failed"]["reason"] == "SMTPAuthenticationError"
+    assert "smtp_accepted" not in events
+    address = "other@example.org"
+    monkeypatch.setattr(
+        "backend.mail.send", lambda to, purpose, code: sent.append(code)
+    )
+    r, events = post(a, "link", password="example test phrase")
+    assert r.status_code == 202 and "smtp_accepted" in events
+    r, _ = post(a, "link", code=sent[-1])
+    assert r.status_code == 204
+    r, events = post(b, "login")
+    assert r.status_code == 202 and "smtp_accepted" in events
+    r, events = post(b, "login")
+    assert r.status_code == 429 and events["response"]["status"] == 429

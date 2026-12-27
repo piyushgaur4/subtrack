@@ -5,6 +5,7 @@ export default function Email({ purpose, back }) {
     [busy, setBusy] = useState(false),
     [error, warn] = useState(""),
     [done, finish] = useState(false);
+  const [ref, track] = useState("");
   const link = purpose === "link",
     reset = purpose === "reset";
   const title = link
@@ -28,6 +29,7 @@ export default function Email({ purpose, back }) {
         headers: { "Content-Type": "application/json", "X-SubTrack": "1" },
         body: JSON.stringify(data),
       });
+      track(r.headers.get("X-OTP-Reference") || "");
       if (r.ok) {
         if (!address) setAddress(data.email);
         else if (reset) finish(true);
@@ -40,6 +42,7 @@ export default function Email({ purpose, back }) {
               : "Check your email and password.",
             401: "Check your current password or sign in again.",
             409: "Unable to link this address. Check your settings.",
+            502: "The mail service could not send your code. Wait one minute and try again.",
             429: "Too many requests. Wait a minute before resending, or try again in 15 minutes.",
           }[r.status] || "Email is unavailable. Please try again later.",
         );
@@ -69,6 +72,12 @@ export default function Email({ purpose, back }) {
             {link ? "Check" : "If this address is verified, check"}{" "}
             <b>{address}</b> for your six-digit code. It expires in 10 minutes.
           </p>
+          {!link && (
+            <p>
+              First time using email? Sign in with your username and password,
+              then open Settings → Link recovery email.
+            </p>
+          )}
           <label>
             One-time code
             <input
@@ -133,6 +142,7 @@ export default function Email({ purpose, back }) {
           {error}
         </p>
       )}
+      {ref && <small>Request reference · {ref}</small>}
       <button className="primary" disabled={busy}>
         <Mail />
         {busy
@@ -153,6 +163,7 @@ export default function Email({ purpose, back }) {
           disabled={busy}
           onClick={() => {
             warn("");
+            track("");
             setAddress("");
           }}
         >

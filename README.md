@@ -68,3 +68,18 @@ MIT for project code. Third-party libraries, Inter fonts and Simple Icons retain
 ## Appearance and demo
 
 Open [the interactive demo](https://subtrack-seven-hazel.vercel.app/?demo=1) for a sample calendar without account access. Demo entries reset on reload. Choose Light, Dark or Match device in Settings. The falling square background has an independent switch and honors reduced motion.
+
+## Diagnose a missing OTP
+
+Open the SubTrack project in Vercel → Logs and search for the request reference displayed on the email form. Alternatively, run `vercel logs --environment production --since 30m --query "subtrack.otp"` from a linked checkout. Never ask for the code or password.
+
+| Event | Meaning |
+| --- | --- |
+| skipped_unverified | No verified local account matched. Sign in with a password and use Settings → Link recovery email. |
+| queued | Login or reset delivery scheduled. Check for smtp_started and a final outcome. |
+| smtp_started | The application started the SMTP attempt. A missing outcome can indicate an interrupted function. |
+| smtp_failed | Inspect reason and smtp_status. For 535 check the SMTP host, app password and provider restrictions. |
+| smtp_accepted | The SMTP server accepted the message. Check spam and provider delivery reports if it did not reach the inbox. |
+| response | HTTP result. A 202 alone does not establish delivery. A 429 means wait before trying again. |
+
+The public login and reset endpoints give neutral responses to avoid exposing account membership. Request references are random and contain no address. The application logs neither code values nor raw provider replies.
