@@ -261,3 +261,65 @@ export function sampleLoans(now) {
     };
   });
 }
+
+// Correct the original contract without replacing confirmed payments or metadata.
+export function correctTerms(loan, terms, today) {
+  const { start, months, end, principal, rate, amount } = terms;
+  if (!start || !Number.isInteger(months) || months < 1 || months > 600)
+    throw Error("Enter a first EMI date and a tenure of 1 to 600 months.");
+  const updated = { ...loan, start, months, autoPaid: automatic(loan) };
+  if (end) {
+    if (
+      end < start ||
+      termMonths(start, 0, "date", 0, end) !== months ||
+      (months === 1 && end !== start)
+    )
+      throw Error("Check the first and final EMI dates.");
+    updated.end = end;
+  } else delete updated.end;
+  if (principal != null) {
+    if (!(principal >= 1 && principal <= 999999999 && rate >= 0 && rate <= 100))
+      throw Error("Check the principal and annual interest rate.");
+    updated.principal = principal;
+    updated.rate = rate;
+    if (
+      principal !== loan.principal ||
+      rate !== loan.rate ||
+      months !== loan.months
+    )
+      updated.amount = emi(principal, rate, months);
+    updated.changes = (loan.changes || []).map((c) => {
+      if (c.from > months || c.to > months)
+        throw Error("Move or remove adjustments beyond the new tenure first.");
+      return c.kind === "rate" && months !== loan.months
+        ? { ...c, term: months }
+        : c;
+    });
+  } else {
+    if (loan.principal != null)
+      throw Error("Enter the original principal and rate.");
+    updated.amount = amount;
+  }
+  if (!(updated.amount > 0 && updated.amount <= 999999999))
+    throw Error("Check the EMI amount.");
+  const payments = loan.payments.slice();
+  if (updated.autoPaid) {
+    while (payments.at(-1) === "assumed") payments.pop();
+  }
+  if (payments.length > months)
+    throw Error("The new tenure must include all recorded payments.");
+  updated.payments = payments;
+  const result = asOf(updated, today);
+  if (
+    result.changes?.some(
+      (c) => c.kind === "part" && c.from > result.payments.length,
+    )
+  )
+    throw Error(
+      "The new schedule would move a recorded part-payment beyond the paid EMIs.",
+    );
+  const plan = projection(result);
+  if (plan.rows.some((r) => r.amount <= 0))
+    throw Error("Check the principal, rate and tenure.");
+  return { loan: result, plan };
+}

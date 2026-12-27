@@ -16,6 +16,7 @@ import {
 } from "lucide-react";
 import { money, iso, date } from "./model";
 import {
+  correctTerms,
   automatic,
   asOf,
   dueCount,
@@ -58,7 +59,231 @@ const pretty = (s) =>
     month: "short",
     year: "numeric",
   });
+function TermFields({
+  loan,
+  advanced,
+  calculate,
+  principal,
+  setPrincipal,
+  rate,
+  setRate,
+  amount,
+  setAmount,
+  start,
+  setStart,
+}) {
+  return (
+    <>
+      {!loan?.principal && (
+        <div className="joinMethods">
+          <button
+            type="button"
+            aria-pressed={!advanced}
+            onClick={() => calculate(false)}
+          >
+            I know my EMI
+          </button>
+          <button
+            type="button"
+            aria-pressed={advanced}
+            onClick={() => calculate(true)}
+          >
+            Calculate EMI
+          </button>
+        </div>
+      )}
+      {advanced ? (
+        <>
+          <label>
+            Original principal (₹)
+            <input
+              required
+              name="principal"
+              type="number"
+              min="1"
+              max="999999999"
+              step=".01"
+              value={principal}
+              onChange={(e) => setPrincipal(e.target.value)}
+            />
+          </label>
+          <label>
+            Annual interest (%)
+            <input
+              required
+              name="rate"
+              type="number"
+              min="0"
+              max="100"
+              step=".01"
+              value={rate}
+              onChange={(e) => setRate(e.target.value)}
+            />
+          </label>
+        </>
+      ) : (
+        <label>
+          Monthly EMI (₹)
+          <input
+            required
+            name="amount"
+            type="number"
+            min=".01"
+            max="999999999"
+            step=".01"
+            value={amount}
+            onChange={(e) => setAmount(e.target.value)}
+          />
+        </label>
+      )}
+      <label>
+        First EMI date
+        <input
+          required
+          name="start"
+          type="date"
+          min="1900-01-01"
+          max="2100-12-31"
+          value={start}
+          onChange={(e) => setStart(e.target.value)}
+        />
+      </label>
+    </>
+  );
+}
+function EditTerms({ loan, today, close, saving, commit }) {
+  const [start, setStart] = useState(loan.start);
+  const [months, setMonths] = useState(String(loan.months));
+  const [end, setEnd] = useState(loan.end || "");
+  const [byDate, setByDate] = useState(!!loan.end);
+  const [principal, setPrincipal] = useState(String(loan.principal ?? ""));
+  const [rate, setRate] = useState(String(loan.rate ?? ""));
+  const [amount, setAmount] = useState(String(loan.amount));
+  const [advanced, calculate] = useState(!!loan.principal);
+  const count = byDate ? termMonths(start, 0, "date", 0, end) : +months;
+  let revised, issue;
+  try {
+    if (start && (!byDate || end) && (advanced ? principal && rate : amount))
+      revised = correctTerms(
+        loan,
+        {
+          start,
+          months: count,
+          end: byDate ? end : undefined,
+          ...(advanced
+            ? { principal: +principal, rate: +rate }
+            : { amount: +amount }),
+        },
+        today,
+      );
+  } catch (error) {
+    issue = error.message;
+  }
+  const plan = revised?.plan;
+  return (
+    <form
+      onSubmit={(e) => {
+        e.preventDefault();
+        if (revised && !saving) commit(revised.loan);
+      }}
+    >
+      <TermFields
+        loan={loan}
+        advanced={advanced}
+        calculate={calculate}
+        principal={principal}
+        setPrincipal={setPrincipal}
+        rate={rate}
+        setRate={setRate}
+        amount={amount}
+        setAmount={setAmount}
+        start={start}
+        setStart={setStart}
+      />
+      {byDate ? (
+        <label>
+          Final EMI date
+          <input
+            required
+            name="end"
+            type="date"
+            min={start}
+            max="2100-12-31"
+            value={end}
+            onChange={(e) => setEnd(e.target.value)}
+          />
+        </label>
+      ) : (
+        <label>
+          Tenure (months)
+          <input
+            required
+            name="months"
+            type="number"
+            min="1"
+            max="600"
+            value={months}
+            onChange={(e) => setMonths(e.target.value)}
+          />
+        </label>
+      )}
+      {byDate && (
+        <button
+          type="button"
+          onClick={() => {
+            setMonths(String(count));
+            setByDate(false);
+          }}
+        >
+          Enter tenure in months
+        </button>
+      )}
+      <p className="how">
+        These corrections recalculate the schedule from the first EMI. Recorded
+        payments keep their dates. Automatic payments follow the revised
+        schedule.
+      </p>
+      {!!loan.changes?.length && (
+        <p className="how">
+          Rate changes and adjustments stay at their existing EMI numbers.
+        </p>
+      )}
+      {issue && <p role="alert">{issue}</p>}
+      {plan && (
+        <div className="termPreview" aria-live="polite">
+          <b>
+            {plan.next
+              ? "Next EMI · " + money(plan.next.amount)
+              : "Paid in full"}
+          </b>
+          {advanced && (
+            <>
+              <span>Principal left · {money(plan.outstanding)}</span>
+              <span>Total interest · {money(plan.totalInterest)}</span>
+            </>
+          )}
+          <span>Total repayment · {money(plan.paid + plan.left)}</span>
+          {plan.last && <b>Final EMI · {pretty(plan.last.when)}</b>}
+          <span>
+            {revised.loan.payments.length} paid ·{" "}
+            {plan.rows.length - revised.loan.payments.length} remaining
+          </span>
+        </div>
+      )}
+      <header>
+        <button type="button" onClick={close}>
+          Cancel
+        </button>
+        <button className="primary" disabled={!revised || saving}>
+          Save changes
+        </button>
+      </header>
+    </form>
+  );
+}
+
 function LoanForm({ loan, today, close, saving, commit }) {
+  const [amount, setAmount] = useState("");
   const [art, setArt] = useState({ name: "", icon: loan?.icon });
   const [category, setCategory] = useState(loan?.type || "Home");
   const CategoryIcon = types[category];
@@ -189,11 +414,13 @@ function LoanForm({ loan, today, close, saving, commit }) {
       }),
       ...schedule,
       ...finance,
-      name: form.get("name").trim(),
-      type: form.get("type"),
-      lender: form.get("lender").trim(),
-      notes: form.get("notes").trim(),
-      amount: advanced ? initial : +form.get("amount"),
+      ...(!loan && {
+        name: form.get("name").trim(),
+        type: form.get("type"),
+        lender: form.get("lender").trim(),
+        notes: form.get("notes").trim(),
+      }),
+      amount: advanced ? initial : (loan?.amount ?? +form.get("amount")),
     };
     if (choice !== "date") delete updated.end;
     if (art.icon) updated.icon = art.icon;
@@ -202,138 +429,70 @@ function LoanForm({ loan, today, close, saving, commit }) {
   }
   return (
     <form onSubmit={submit}>
-      <>
-        <label>
-          Loan type
-          <select
-            name="type"
-            value={category}
-            onChange={(e) => setCategory(e.target.value)}
-          >
-            {Object.keys(types).map((k) => (
-              <option key={k}>{k}</option>
-            ))}
-          </select>
-        </label>
-        <label>
-          Loan name
-          <input
-            required
-            name="name"
-            defaultValue={loan?.name}
-            maxLength={40}
-            pattern=".*\S.*"
-            placeholder="e.g. SBI home loan"
-          />
-        </label>
-        <small>Loan icon (optional)</small>
-        <Picker
-          draft={art}
-          edit={setArt}
-          fallback={
-            <i className="logo emiIcon">
-              <CategoryIcon />
-            </i>
-          }
-        />
-        <label>
-          Lender (optional)
-          <input
-            name="lender"
-            defaultValue={loan?.lender}
-            maxLength={80}
-            placeholder="Bank or lender"
-          />
-        </label>
-        <label>
-          Notes (optional)
-          <input name="notes" maxLength={400} defaultValue={loan?.notes} />
-        </label>
-        {!loan?.principal && (
-          <div className="joinMethods">
-            <button
-              type="button"
-              aria-pressed={!advanced}
-              onClick={() => toggle(false)}
-            >
-              I know my EMI
-            </button>
-            <button
-              type="button"
-              aria-pressed={advanced}
-              onClick={() => toggle(true)}
-            >
-              Calculate EMI
-            </button>
-          </div>
-        )}
-        {advanced ? (
-          <>
-            <label>
-              Original principal (₹)
-              <input
-                type="number"
-                required
-                min="1"
-                step=".01"
-                max="999999999"
-                name="principal"
-                value={principal}
-                readOnly={locked && !!loan.principal}
-                onChange={(e) => borrow(e.target.value)}
-              />
-            </label>
-            <label>
-              Annual interest (%)
-              <input
-                type="number"
-                required
-                min="0"
-                step=".01"
-                max="100"
-                name="rate"
-                value={rate}
-                readOnly={locked && !!loan.principal}
-                onChange={(e) => interest(e.target.value)}
-              />
-            </label>
-            {locked && (
-              <small>
-                Recorded EMI of {money(loan.amount)} retained. Use Payments &
-                rates for later rate changes.
-              </small>
-            )}
-          </>
-        ) : (
-          <label>
-            Monthly EMI (₹)
-            <input
-              required
-              name="amount"
-              defaultValue={loan?.amount}
-              readOnly={locked}
-              type="number"
-              min=".01"
-              step=".01"
-              max="999999999"
-            />
-          </label>
-        )}
-      </>
-      {!loan ? (
+      {!loan && (
         <>
           <label>
-            First EMI date
+            Loan type
+            <select
+              name="type"
+              value={category}
+              onChange={(e) => setCategory(e.target.value)}
+            >
+              {Object.keys(types).map((k) => (
+                <option key={k}>{k}</option>
+              ))}
+            </select>
+          </label>
+          <label>
+            Loan name
             <input
               required
-              name="start"
-              type="date"
-              min="1900-01-01"
-              max="2100-12-31"
-              value={start}
-              onChange={(e) => setStart(e.target.value)}
+              name="name"
+              defaultValue={loan?.name}
+              maxLength={40}
+              pattern=".*\S.*"
+              placeholder="e.g. SBI home loan"
             />
           </label>
+          <small>Loan icon (optional)</small>
+          <Picker
+            draft={art}
+            edit={setArt}
+            fallback={
+              <i className="logo emiIcon">
+                <CategoryIcon />
+              </i>
+            }
+          />
+          <label>
+            Lender (optional)
+            <input
+              name="lender"
+              defaultValue={loan?.lender}
+              maxLength={80}
+              placeholder="Bank or lender"
+            />
+          </label>
+          <label>
+            Notes (optional)
+            <input name="notes" maxLength={400} defaultValue={loan?.notes} />
+          </label>
+          <TermFields
+            advanced={advanced}
+            calculate={toggle}
+            principal={principal}
+            setPrincipal={borrow}
+            rate={rate}
+            setRate={interest}
+            amount={amount}
+            setAmount={setAmount}
+            start={start}
+            setStart={setStart}
+          />
+        </>
+      )}
+      {!loan ? (
+        <>
           <label>
             EMIs already paid
             <input
@@ -709,9 +868,16 @@ export default function Loans({
           {mode === "Payments & rates" && (
             <Adjust loan={loan} close={close} save={replace} saving={saving} />
           )}
-          {(mode === "Add loan" ||
-            mode === "Edit loan" ||
-            mode === "Edit end date") && (
+          {mode === "Edit loan" && (
+            <EditTerms
+              loan={loan}
+              today={today}
+              close={close}
+              saving={saving}
+              commit={replace}
+            />
+          )}
+          {(mode === "Add loan" || mode === "Edit end date") && (
             <LoanForm
               loan={loan}
               today={today}

@@ -330,3 +330,43 @@ assert.throws(
   () => projection({ ...shorterLoan, payments: Array(178).fill("assumed") }),
   /recorded payment/,
 );
+
+import { correctTerms } from "./loans.js";
+const changedTerms = {
+  principal: 6100000,
+  rate: 8.5,
+  start: "2025-06-05",
+  months: 192,
+};
+const correctedHome = correctTerms(
+  { ...shorterLoan, icon: "Samsung", lender: "HDFC" },
+  changedTerms,
+  "2026-12-27",
+);
+assert.equal(correctedHome.loan.amount, emi(6100000, 8.5, 192));
+assert.equal(correctedHome.loan.payments.length, 19);
+assert.equal(correctedHome.loan.changes[0].mode, "tenure");
+assert.equal(correctedHome.loan.changes[0].term, 192);
+assert.equal(correctedHome.loan.icon, "Samsung");
+assert.equal(correctedHome.loan.lender, "HDFC");
+assert.equal(shorterLoan.payments.length, 20);
+assert.equal(correctedHome.plan.next.when, "2027-01-05");
+assert(validLoans([correctedHome.loan]));
+const recorded = {
+  ...december,
+  payments: ["2025-05-06", "imported"],
+  autoPaid: false,
+};
+assert.deepEqual(
+  correctTerms(recorded, changedTerms, "2026-12-27").loan.payments,
+  recorded.payments,
+);
+assert.throws(
+  () => correctTerms(recorded, { ...changedTerms, months: 1 }, "2026-12-27"),
+  /recorded payments/,
+);
+assert.equal(
+  correctTerms(december, { ...changedTerms, rate: 0 }, "2026-12-27").loan
+    .amount,
+  31770.83,
+);
