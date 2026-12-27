@@ -522,3 +522,31 @@ def test_home_loan_save_and_account_switch(fixture):
     assert a.get("/api/account").json()["loans"] == [loan]
     assert a.put("/api/account", json=data).status_code == 409
     assert b.get("/api/account").json()["loans"] == []
+
+
+def test_blob_uses_strong_etag_for_conditional_writes(monkeypatch):
+    import httpx
+
+    from backend.store import BlobStore
+
+    monkeypatch.setenv("SUBTRACK_BLOB_ID", "test")
+    monkeypatch.setenv("BLOB_READ_WRITE_TOKEN", "test")
+    db = BlobStore()
+    db.client.close()
+
+    def transport(req):
+        if req.method == "GET":
+            strong = req.headers["accept-encoding"] == "identity"
+            assert req.url.params["cache"] == "0"
+            return httpx.Response(
+                200,
+                json={"padding": "x" * 1600},
+                headers={"etag": '"abc"' if strong else 'W/"abc"'},
+            )
+        assert req.headers["x-if-match"] == '"abc"'
+        return httpx.Response(200)
+
+    with httpx.Client(transport=httpx.MockTransport(transport)) as client:
+        db.client = client
+        data, etag = db.read("accounts/test.json")
+        assert db.save("accounts/test.json", data, etag)

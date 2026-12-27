@@ -302,18 +302,19 @@ function App({ user, persist }) {
             <i>
               <Layers size={23} />
             </i>
-            <span>
-              SubTrack
-              {!user.demo && (
-                <small
+            {user.demo ? (
+              "SubTrack"
+            ) : (
+              <span className="profileBrand" title={user.email}>
+                <span
                   className="signedName"
-                  title={user.email}
                   aria-label={"Signed in as " + user.email}
                 >
                   {user.email}
-                </small>
-              )}
-            </span>
+                </span>
+                <small>SubTrack</small>
+              </span>
+            )}
           </b>
           <div className="tabs">
             {tabs.map((t, i) => {

@@ -96,6 +96,25 @@ async def invalid(request, exc):
 
 @app.middleware("http")
 async def with_reference(request: Request, call_next):
+    if request.url.path == "/api/account" and request.method in ("GET", "PUT"):
+        ref = secrets.token_hex(8)
+        request.state.ref = ref
+        result = await protect(request, call_next)
+        result.headers["X-Save-Reference"] = ref
+        if result.status_code >= 400 and result.status_code != 401:
+            print(
+                json.dumps(
+                    {
+                        "event": "account_sync",
+                        "ref": ref,
+                        "operation": request.method,
+                        "status": result.status_code,
+                        "reason": getattr(request.state, "reason", "request"),
+                    }
+                ),
+                flush=True,
+            )
+        return result
     if request.method != "POST" or request.url.path != "/api/mail":
         return await protect(request, call_next)
     ref = secrets.token_hex(8)
@@ -352,6 +371,7 @@ def save(request: Request, update: Update, db=storage_dependency):
     key = path("accounts", user["id"])
     row, etag = db.read(key)
     if (row["version"] if row else 1) != update.version:
+        request.state.reason = "version"
         raise HTTPException(409, "Account version changed")
     data = update.model_dump(exclude_none=True, by_alias=True)
     data.setdefault("loans", (row or {}).get("loans", []))
@@ -362,6 +382,7 @@ def save(request: Request, update: Update, db=storage_dependency):
         raise HTTPException(413)
     data["version"] += 1
     if not db.save(key, data, etag):
+        request.state.reason = getattr(db, "conflict", "storage")
         raise HTTPException(409, "Conditional write conflict")
     return {"version": data["version"]}
 

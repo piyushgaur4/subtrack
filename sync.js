@@ -49,7 +49,12 @@ export function mergeAccount(base, proposed, current) {
 export async function persistAccount(base, proposed, request = fetch) {
   let latest = base,
     data = proposed;
+  function reference(res) {
+    const ref = res.headers?.get("X-Save-Reference");
+    return ref ? " Reference " + ref + "." : "";
+  }
   for (let attempt = 0; attempt < 3; attempt++) {
+    const sentVersion = latest.version;
     const res = await request("/api/account", {
       method: "PUT",
       headers: { "Content-Type": "application/json", "X-SubTrack": "1" },
@@ -64,10 +69,27 @@ export async function persistAccount(base, proposed, request = fetch) {
         "Your sign-in changed. Sign in to the original account in another tab, then retry here.",
       );
     if (res.status === 409) {
-      if (attempt === 2) break;
+      if (attempt === 2) {
+        const reason = await res.json().catch(() => ({}));
+        throw Error(
+          (reason.detail === "Account version changed"
+            ? "Your account version kept changing."
+            : "Storage could not confirm the update.") +
+            " Your draft is still open." +
+            reference(res),
+        );
+      }
       const refresh = await request("/api/account", { cache: "no-store" });
-      if (!refresh.ok) break;
+      if (!refresh.ok)
+        throw Error(
+          "Could not fetch the latest saved data. Your draft is still open." +
+            reference(refresh),
+        );
       latest = await refresh.json();
+      if (latest.version === sentVersion)
+        await new Promise((resolve) =>
+          setTimeout(resolve, 250 * (attempt + 1)),
+        );
       data = mergeAccount(base, proposed, latest);
       if (same(data.loans, latest.loans) && same(data.items, latest.items))
         return latest;

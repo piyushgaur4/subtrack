@@ -29,7 +29,11 @@ class BlobStore:
         )
 
     def read(self, name):
-        r = self.client.get(self.origin + name, params={"cache": "0"})
+        r = self.client.get(
+            self.origin + name,
+            params={"cache": "0"},
+            headers={"Accept-Encoding": "identity", "Cache-Control": "no-cache"},
+        )
         if r.status_code == 404:
             return None, None
         r.raise_for_status()
@@ -50,6 +54,7 @@ class BlobStore:
         if r.status_code in (409, 412) or (
             r.status_code == 400 and "already exists" in r.text.lower()
         ):
+            self.conflict = ("update" if etag else "create") + "_" + str(r.status_code)
             return False
         r.raise_for_status()
         return True
