@@ -202,13 +202,19 @@ export function summary(loans) {
 export function loanEvents(loans, from, until) {
   const a = iso(from),
     b = iso(until);
-  return loans.flatMap((l) =>
-    projection(l)
-      .rows.filter((r) => r.when >= a && r.when <= b)
+  return loans.flatMap((l) => {
+    const plan = projection(l);
+    return plan.rows
+      .filter((r) => r.when >= a && r.when <= b)
       .map((r) => ({
         ...r,
         id: "emi-" + l.id,
         loanId: l.id,
+        lender: l.lender,
+        borrowed: l.principal,
+        start: l.start,
+        term: plan.rows.length,
+        final: plan.last.when,
         type: l.type,
         icon: l.icon,
         name: l.name,
@@ -222,8 +228,8 @@ export function loanEvents(loans, from, until) {
             : r.paidOn
               ? " · Paid"
               : ""),
-      })),
-  );
+      }));
+  });
 }
 export function sampleLoans(now) {
   return [

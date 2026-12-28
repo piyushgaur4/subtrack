@@ -1565,3 +1565,102 @@ dialog:has(.adminStats) {
   width: 15px;
   height: 15px;
 }
+.eventPreview {
+  margin: 16px 0;
+  padding: 14px;
+  border: 1px solid var(--line);
+  background: color-mix(in srgb, var(--green) 5%, transparent);
+  border-radius: 16px;
+  overflow-wrap: anywhere;
+}
+.eventPreview header,
+.eventArrows,
+.eventTitle,
+.shareKey {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.eventPreview header,
+.exportNav {
+  justify-content: space-between;
+}
+.eventPreview .eventArrows button,
+.exportNav button {
+  padding: 6px;
+}
+.eventTitle {
+  border-left: 4px solid #18ae87;
+  padding-left: 10px;
+  gap: 12px;
+  margin: 12px 0;
+}
+.eventTitle svg {
+  flex: none;
+}
+.eventTitle small {
+  display: block;
+  margin-top: 4px;
+}
+.eventPreview p {
+  white-space: pre-line;
+  line-height: 1.65;
+  font-size: 13px;
+}
+.shareKey {
+  flex-wrap: wrap;
+  margin-top: 10px;
+}
+.share {
+  display: inline-block;
+  font-size: 11px;
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+  padding: 2px 8px;
+  border-radius: 99px;
+  margin: 2px 0 2px 4px;
+  background: color-mix(in srgb, currentColor 12%, transparent);
+}
+.share.principal {
+  color: #235cb1;
+}
+.share.low {
+  color: #05714b;
+}
+.share.medium {
+  color: #905000;
+}
+.share.high {
+  color: #b42e35;
+}
+[data-theme="dark"] .share.principal {
+  color: #9acbff;
+}
+[data-theme="dark"] .share.low {
+  color: #7ce4bc;
+}
+[data-theme="dark"] .share.medium {
+  color: #ffcd79;
+}
+[data-theme="dark"] .share.high {
+  color: #ff9895;
+}
+.adjustRow.rate {
+  --tone: #9570ee;
+}
+.adjustRow.monthly {
+  --tone: #368de9;
+}
+.adjustRow.once {
+  --tone: #e9a435;
+}
+.adjustRow.part {
+  --tone: #14ad83;
+}
+.adjustRow {
+  border-left: 4px solid var(--tone);
+  background: color-mix(in srgb, var(--tone) 11%, transparent);
+}
+.adjustRow button {
+  padding: 7px 4px;
+}

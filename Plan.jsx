@@ -13,6 +13,24 @@ const titles = {
   monthly: "Recurring add-on",
   rate: "Interest rate change",
 };
+function Share({ row, interest = false }) {
+  const share = +(100 - row.principalPercent).toFixed(2);
+  const tone = !interest
+    ? "principal"
+    : share >= 60
+      ? "high"
+      : share >= 40
+        ? "medium"
+        : "low";
+  return (
+    <span>
+      {interest ? "Interest" : "Principal"}{" "}
+      <b className={"share " + tone}>
+        {(interest ? share : 100 - share).toFixed(2)}%
+      </b>
+    </span>
+  );
+}
 export function Breakdown({ loan, highlight, open }) {
   const plan = projection(loan);
   let saved;
@@ -110,6 +128,14 @@ export function Breakdown({ loan, highlight, open }) {
           ))}
         </select>
       </header>
+      {loan.principal && (
+        <div className="shareKey">
+          <small>Interest share</small>
+          <b className="share low">Below 40%</b>
+          <b className="share medium">40–59.99%</b>
+          <b className="share high">60%+</b>
+        </div>
+      )}
       <div className="instalments">
         {rows.map((r) => (
           <div
@@ -140,13 +166,11 @@ export function Breakdown({ loan, highlight, open }) {
             {loan.principal && (
               <>
                 <header>
-                  <span>Principal · {r.principalPercent.toFixed(2)}%</span>
+                  <Share row={r} />
                   {money(r.principal)}
                 </header>
                 <header>
-                  <span>
-                    Interest · {(100 - r.principalPercent).toFixed(2)}%
-                  </span>
+                  <Share row={r} interest />
                   {money(r.interest)}
                 </header>
                 {r.extra > 0 && (
@@ -181,6 +205,7 @@ export function Adjust({ loan, save, saving, close }) {
     [edit, select] = useState(-1),
     [kind, pick] = useState(original.next ? "part" : "rate"),
     [error, warn] = useState("");
+  const form = React.useRef(null);
   const item = list[edit];
   const plan = projection({ ...loan, changes: list });
   const today = iso(new Date());
@@ -291,70 +316,12 @@ export function Adjust({ loan, save, saving, close }) {
           </span>
         )}
       </div>
-      {list.map((c, i) => {
-        const locked =
-          c.kind === "part"
-            ? c.from < paid
-            : c.kind !== "rate" && c.from <= paid;
-        return (
-          <div className="adjustRow" key={i}>
-            <b>
-              {titles[c.kind]} ·{" "}
-              {c.kind === "rate" ? c.value + "%" : money(c.value)}
-            </b>
-            <small>
-              {c.kind === "part"
-                ? when(c.date)
-                : "EMI #" +
-                  c.from +
-                  (c.kind === "rate"
-                    ? " · " + when(due(loan, c.from - 1))
-                    : "") +
-                  (c.kind === "monthly" ? " – " + (c.to || "payoff") : "")}
-            </small>
-            {c.kind === "rate" && (
-              <small>
-                {c.mode === "tenure"
-                  ? "Keep EMI · Adjust tenure"
-                  : "Adjust EMI · Keep tenure"}
-              </small>
-            )}
-            {!locked ? (
-              <header>
-                <button
-                  disabled={saving}
-                  onClick={() => {
-                    pick(c.kind);
-                    select(i);
-                    warn("");
-                  }}
-                >
-                  Edit
-                </button>
-                <button
-                  disabled={saving}
-                  className="danger"
-                  onClick={() => apply(list.filter((_, j) => j !== i))}
-                >
-                  Remove
-                </button>
-              </header>
-            ) : c.kind === "monthly" && (!c.to || c.to > paid) ? (
-              <button
-                onClick={() =>
-                  apply(list.map((v, j) => (j === i ? { ...v, to: paid } : v)))
-                }
-              >
-                Stop after last paid EMI
-              </button>
-            ) : (
-              <small>Recorded in history</small>
-            )}
-          </div>
-        );
-      })}
       {(plan.next || paid > 0) && (
-        <form key={kind + ":" + edit + ":" + list.length} onSubmit={add}>
+        <form
+          ref={form}
+          key={kind + ":" + edit + ":" + list.length}
+          onSubmit={add}
+        >
           <label>
             Adjustment
             <select
@@ -462,6 +429,72 @@ export function Adjust({ loan, save, saving, close }) {
       {list.some((c) => c.kind !== "part" && c.from > plan.rows.length) && (
         <p>Changes after the projected payoff date have no effect.</p>
       )}
+      {!!list.length && <h3>Loan changes · {list.length}</h3>}
+      {list.map((c, i) => {
+        const locked =
+          c.kind === "part"
+            ? c.from < paid
+            : c.kind !== "rate" && c.from <= paid;
+        return (
+          <div className={"adjustRow " + c.kind} key={i}>
+            <b>
+              {titles[c.kind]} ·{" "}
+              {c.kind === "rate" ? c.value + "%" : money(c.value)}
+            </b>
+            <small>
+              {c.kind === "part"
+                ? when(c.date)
+                : "EMI #" +
+                  c.from +
+                  (c.kind === "rate"
+                    ? " · " + when(due(loan, c.from - 1))
+                    : "") +
+                  (c.kind === "monthly" ? " – " + (c.to || "payoff") : "")}
+            </small>
+            {c.kind === "rate" && (
+              <small>
+                {c.mode === "tenure"
+                  ? "Keep EMI · Adjust tenure"
+                  : "Adjust EMI · Keep tenure"}
+              </small>
+            )}
+            {!locked ? (
+              <header>
+                <button
+                  disabled={saving}
+                  onClick={() => {
+                    requestAnimationFrame(() =>
+                      form.current?.scrollIntoView({ block: "start" }),
+                    );
+                    pick(c.kind);
+                    select(i);
+                    warn("");
+                  }}
+                >
+                  Edit
+                </button>
+                <button
+                  disabled={saving}
+                  className="danger"
+                  onClick={() => apply(list.filter((_, j) => j !== i))}
+                >
+                  Remove
+                </button>
+              </header>
+            ) : c.kind === "monthly" && (!c.to || c.to > paid) ? (
+              <button
+                onClick={() =>
+                  apply(list.map((v, j) => (j === i ? { ...v, to: paid } : v)))
+                }
+              >
+                Stop after last paid EMI
+              </button>
+            ) : (
+              <small>Recorded in history</small>
+            )}
+          </div>
+        );
+      })}
       <header className="savePlan">
         <button onClick={close}>Cancel</button>
         <button

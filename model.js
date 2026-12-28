@@ -70,24 +70,93 @@ export function samples(now) {
     name,
     price,
     account: [
-      "Google",
-      "iCloud",
-      "Google",
+      "Family",
+      "Personal",
+      "Personal",
       "Work",
-      "Google",
-      "Microsoft",
-      "iCloud",
+      "Family",
       "Work",
-      "Microsoft",
+      "Personal",
+      "Work",
+      "Family",
     ][i],
     cycle: "Monthly",
     start: iso(new Date(now.getFullYear() - 1, 0, day)),
   }));
 }
+export const purposes = ["Personal", "Work", "Family"];
+export function purpose(label) {
+  return (
+    purposes.find((x) => x.toLowerCase() === label?.trim().toLowerCase()) ||
+    "Unlabelled"
+  );
+}
+export const longDate = (d) =>
+  fmt(d, { day: "numeric", month: "short", year: "numeric" });
+export function exportPeriod(mode, anchor, today) {
+  if (mode === "monthly") return [month(anchor), offset(month(anchor, 1), -1)];
+  if (mode === "yearly")
+    return [
+      new Date(anchor.getFullYear(), 0, 1, 12),
+      new Date(anchor.getFullYear(), 11, 31, 12),
+    ];
+  const anniversary = month(today, 12);
+  anniversary.setDate(today.getDate());
+  return [today, offset(anniversary, -1)];
+}
+export function eventDetails(r, privacy) {
+  if (privacy)
+    return { title: "Personal renewal", description: "Payment reminder" };
+  const title =
+    r.name + (r.loanId ? " EMI · " : " renewal · ") + money(r.price);
+  const details = ["Due · " + longDate(r.d), "Amount · " + money(r.price)];
+  if (r.loanId) {
+    details.push(
+      [r.type + " loan", r.lender].filter(Boolean).join(" · "),
+      "EMI " +
+        r.n +
+        " of " +
+        r.term +
+        " · " +
+        (r.paidOn ? "Paid" : "Scheduled"),
+      "First EMI · " + longDate(date(r.start)),
+    );
+    if (r.principalPercent != null) {
+      details.push(
+        "Original principal · " + money(r.borrowed),
+        "Annual interest · " + r.rate + "%",
+        "Principal · " +
+          money(r.principal) +
+          " (" +
+          r.principalPercent.toFixed(2) +
+          "%)",
+        "Interest · " +
+          money(r.interest) +
+          " (" +
+          (100 - r.principalPercent).toFixed(2) +
+          "%)",
+        "Balance after EMI · " + money(r.balance),
+      );
+      if (r.extra) details.push("Included add-on · " + money(r.extra));
+    }
+    details.push("Projected final EMI · " + longDate(date(r.final)));
+  } else {
+    details.push(
+      "Billing cycle · " + frequency(r),
+      "First renewal · " + longDate(date(r.start)),
+    );
+    if (purpose(r.account) !== "Unlabelled")
+      details.push("Purpose · " + purpose(r.account));
+  }
+  return { title, description: details.join("\n") };
+}
+const icsText = (value) =>
+  value.replace(/[\\,;]/g, "\\$&").replace(/\r\n?|\n/g, "\\n");
 export function calendar(rows, privacy, alarm) {
   const stamp =
     new Date().toISOString().replace(/[-:]/g, "").split(".")[0] + "Z";
   const compact = (d) => iso(d).replaceAll("-", "");
+  const encoder = new TextEncoder();
   const lines = [
     "BEGIN:VCALENDAR",
     "VERSION:2.0",
@@ -95,18 +164,16 @@ export function calendar(rows, privacy, alarm) {
     "CALSCALE:GREGORIAN",
   ];
   for (const r of rows) {
-    const title = privacy
-      ? "Personal renewal"
-      : r.name.replace(/[\\,;]/g, "\\$&") +
-        (r.loanId ? " EMI · ₹" : " renewal · ₹") +
-        r.price;
+    const { title, description } = eventDetails(r, privacy);
     lines.push(
       "BEGIN:VEVENT",
       "UID:" + r.id + "-" + compact(r.d) + "@subtrack",
       "DTSTAMP:" + stamp,
       "DTSTART;VALUE=DATE:" + compact(r.d),
       "DTEND;VALUE=DATE:" + compact(offset(r.d, 1)),
-      "SUMMARY:" + title,
+      "SUMMARY:" + icsText(title),
+      "DESCRIPTION:" + icsText(description),
+      "CLASS:PRIVATE",
       "TRANSP:TRANSPARENT",
     );
     if (alarm)
@@ -126,7 +193,7 @@ export function calendar(rows, privacy, alarm) {
         let out = "",
           size = 0;
         for (const c of l) {
-          const n = new TextEncoder().encode(c).length;
+          const n = encoder.encode(c).length;
           if (size + n > 75) {
             out += "\r\n ";
             size = 1;

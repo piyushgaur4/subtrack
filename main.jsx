@@ -15,12 +15,10 @@ import {
   Plus,
   ChevronLeft,
   ChevronRight,
-  ChevronDown,
   Download,
   Settings2,
   X,
   ArrowDownWideNarrow,
-  Users,
   Trash2,
   Check,
 } from "lucide-react";
@@ -37,6 +35,11 @@ import {
   money,
   samples,
   calendar,
+  purpose,
+  purposes,
+  eventDetails,
+  exportPeriod,
+  longDate,
 } from "./model";
 const today = date(iso(new Date())),
   key = "subtrack-v1";
@@ -112,13 +115,19 @@ function App({ user, persist }) {
       new URLSearchParams(location.search).get("tab") === "emi" ? 3 : 0,
     ),
     [m, view] = state(month(today)),
-    [account, filter] = state(""),
+    [period, setPeriod] = state("rolling"),
+    [anchor, setAnchor] = state(month(today)),
+    [previewIndex, chooseEvent] = state(
+      user.demo && location.hash === "#export" ? -1 : 0,
+    ),
     [modal, show] = state(
-      user.isAdmin && location.hash === "#admin"
-        ? "admin"
-        : linkEmail
-          ? "settings"
-          : "",
+      user.demo && location.hash === "#export"
+        ? "export"
+        : user.isAdmin && location.hash === "#admin"
+          ? "admin"
+          : linkEmail
+            ? "settings"
+            : "",
     ),
     [draft, edit] = state({}),
     [day, pick] = state(today),
@@ -128,20 +137,10 @@ function App({ user, persist }) {
   useEffect(() => {
     if (modal !== "settings") setLinkEmail(false);
   }, [modal]);
-  const accounts = [
-    ...new Set([
-      "Google",
-      "iCloud",
-      "Microsoft",
-      "Work",
-      ...items.map((s) => s.account),
-    ]),
-  ];
   const matches = useMatches(user.demo ? empty : items);
-  const filtered = items.filter((s) => !account || s.account === account);
   const [focus, setFocus] = state(null),
     [scope, setScope] = state("All"),
-    [exportEMI, setExportEMI] = state(false);
+    [exportEMI, setExportEMI] = state(user.demo && location.hash === "#export");
   const include = scope !== "Subscriptions";
   const displayLoans = React.useMemo(
     () => (user.loans ?? []).map((loan) => asOf(loan, iso(today))),
@@ -157,7 +156,7 @@ function App({ user, persist }) {
     [displayLoans, m],
   );
   function combined(start, end) {
-    const charges = scope === "EMIs" ? [] : events(filtered, start, end);
+    const charges = scope === "EMIs" ? [] : events(items, start, end);
     return [
       ...(include ? schedule.filter((r) => r.d >= start && r.d <= end) : []),
       ...charges,
@@ -166,26 +165,37 @@ function App({ user, persist }) {
   const current = combined(m, offset(month(m, 1), -1)),
     next = combined(today, offset(today, 29)).filter((r) => !r.paidOn);
   const unpaid = current.filter((r) => !r.paidOn);
-  const future = events(
-    filtered,
-    today,
-    offset(
-      month(today, 12),
-      Math.min(today.getDate(), offset(month(today, 13), -1).getDate()) - 2,
-    ),
+  const future = events(items, ...exportPeriod("rolling", m, today));
+  const [from, until] = exportPeriod(period, anchor, today);
+  const exportRows = React.useMemo(
+    () =>
+      modal === "export"
+        ? [
+            ...events(items, from, until),
+            ...(exportEMI
+              ? loanEvents(displayLoans, from, until).filter((r) => !r.paidOn)
+              : []),
+          ].sort((a, b) => a.d - b.d)
+        : [],
+    [modal, items, displayLoans, period, anchor, exportEMI],
   );
-  const exportRows = exportEMI
-    ? [
-        ...future,
-        ...schedule.filter(
-          (r) =>
-            !r.paidOn &&
-            r.d >= today &&
-            r.d < month(today, 12).setDate(today.getDate()),
-        ),
-      ]
-    : future;
-  const renewals = filtered
+  const selectedIndex =
+    previewIndex < 0
+      ? Math.max(
+          0,
+          exportRows.findIndex((r) => r.loanId && r.borrowed),
+        )
+      : previewIndex < exportRows.length
+        ? previewIndex
+        : 0;
+  const previewRef = React.useRef(null);
+  useEffect(() => {
+    if (modal === "export" && previewIndex === -1)
+      previewRef.current?.scrollIntoView({ block: "center" });
+  }, [modal, previewIndex]);
+  const selected = exportRows[selectedIndex];
+  const snapshot = selected && eventDetails(selected, privacy);
+  const renewals = items
     .map(
       (s) =>
         events([s], today, month(today, 12001), true)[0] || {
@@ -212,7 +222,7 @@ function App({ user, persist }) {
         price: "",
         cycle: "Monthly",
         start: iso(when),
-        account: account || "Google",
+        account: "Unlabelled",
       },
     );
     show("edit");
@@ -230,7 +240,7 @@ function App({ user, persist }) {
       id: id || crypto.randomUUID(),
       name: name.trim(),
       price: Number(price),
-      account: a.trim(),
+      account: purpose(a),
       cycle,
       interval: Number(draft.interval ?? 28),
       unit: draft.unit || "days",
@@ -244,7 +254,7 @@ function App({ user, persist }) {
       ))
     )
       return;
-    if (account) filter(row.account);
+
     if (!id || items.find((i) => i.id === id)?.start !== start)
       view(month(date(start)));
     close();
@@ -282,7 +292,11 @@ function App({ user, persist }) {
                 day: "numeric",
                 ...(detail ? { year: "numeric" } : { weekday: "short" }),
               })}{" "}
-              · {r.account}
+              {r.loanId
+                ? " · " + r.account
+                : purpose(r.account) !== "Unlabelled"
+                  ? " · " + purpose(r.account)
+                  : ""}
             </small>
           </span>
           <strong>
@@ -345,24 +359,7 @@ function App({ user, persist }) {
               );
             })}
           </div>
-          {tab === 3 ? (
-            <div style={{ marginLeft: "auto" }} />
-          ) : (
-            <div className="account">
-              <Users />
-              <select
-                aria-label="Filter by account"
-                value={account}
-                onChange={(e) => filter(e.target.value)}
-              >
-                <option value="">All accounts</option>
-                {accounts.map((a) => (
-                  <option key={a}>{a}</option>
-                ))}
-              </select>
-              <ChevronDown />
-            </div>
-          )}
+          <div style={{ marginLeft: "auto" }} />
           {!user.demo && (
             <div className="navTheme">
               <ThemeControls />
@@ -416,7 +413,14 @@ function App({ user, persist }) {
                 }
               </h1>
               <div>
-                <button className="outline" onClick={() => show("export")}>
+                <button
+                  className="outline"
+                  onClick={() => {
+                    setAnchor(m);
+                    chooseEvent(0);
+                    show("export");
+                  }}
+                >
                   <Download />
                   Export calendar
                 </button>
@@ -510,12 +514,6 @@ function App({ user, persist }) {
                       </small>
                     )}
                   </div>
-                  {include && account && (
-                    <small className="loanHint">
-                      The account filter applies to subscriptions. All loans are
-                      shown.
-                    </small>
-                  )}
                   <div className="grid" key={iso(m)}>
                     {"Mon Tue Wed Thu Fri Sat Sun".split(" ").map((d) => (
                       <small key={d}>{d}</small>
@@ -591,16 +589,18 @@ function App({ user, persist }) {
               </div>
             ) : tab === 1 ? (
               <section className="panel">
-                <h2>All subscriptions ({filtered.length})</h2>
+                <h2>All subscriptions ({items.length})</h2>
                 {list(renewals, true)}
               </section>
             ) : (
               <section className="panel">
                 <h2>Next 12 months</h2>
                 <h1>{money(total(future))}</h1>
-                <p>Projected renewals by account</p>
-                {accounts.map((a) => {
-                  const cost = total(future.filter((r) => r.account === a));
+                <p>Projected renewals by purpose</p>
+                {[...purposes, "Unlabelled"].map((a) => {
+                  const cost = total(
+                    future.filter((r) => purpose(r.account) === a),
+                  );
                   return (
                     cost > 0 && (
                       <div key={a}>
@@ -660,7 +660,6 @@ function App({ user, persist }) {
                 ["price", "Amount (₹)", "number"],
                 ["cycle", "Billing cycle"],
                 ["start", "First renewal", "date"],
-                ["account", "Account label", "text"],
               ].map(([k, label, type]) => {
                 const props = {
                   required: true,
@@ -692,7 +691,6 @@ function App({ user, persist }) {
                           }
                           step={type === "number" ? 0.01 : undefined}
                           pattern={type === "text" ? ".*\\S.*" : undefined}
-                          list={k === "account" ? "accounts" : undefined}
                         />
                       ) : (
                         <select {...props}>
@@ -733,14 +731,21 @@ function App({ user, persist }) {
                   </React.Fragment>
                 );
               })}
-              <datalist id="accounts">
-                {accounts.map((a) => (
-                  <option key={a}>{a}</option>
-                ))}
-              </datalist>
-              <small>
-                Use a label like Google, iCloud or Work. No sign-in required.
-              </small>
+              <label>
+                Purpose (optional)
+                <select
+                  value={purpose(draft.account)}
+                  onChange={(e) => edit({ ...draft, account: e.target.value })}
+                >
+                  <option value="Unlabelled">No label</option>
+                  {purposes.map((a) => (
+                    <option key={a} value={a}>
+                      {a === "Work" ? "Work (office)" : a}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <small>All subscriptions stay together.</small>
               <header>
                 {draft.id && (
                   <button
@@ -797,7 +802,7 @@ function App({ user, persist }) {
                 {user.demo
                   ? "Demo changes disappear when you reload."
                   : "Subscriptions, loans, payments and uploaded icons are saved to your account."}
-                Account labels group services without connecting to your inbox.
+                Optional purpose labels help you compare spending in Insights.
               </p>
               {items.some((i) => i.id.startsWith("demo")) && (
                 <button className="outline" onClick={() => show("clear")}>
@@ -831,7 +836,7 @@ function App({ user, persist }) {
                       ))
                     )
                       return;
-                    filter("");
+
                     close();
                   }}
                 >
@@ -842,10 +847,50 @@ function App({ user, persist }) {
           )}
           {modal === "export" && (
             <>
+              <label>
+                Export period
+                <select
+                  value={period}
+                  onChange={(e) => {
+                    setPeriod(e.target.value);
+                    chooseEvent(0);
+                  }}
+                >
+                  <option value="monthly">Monthly · Select a month</option>
+                  <option value="yearly">Yearly · Select a year</option>
+                  <option value="rolling">Next 12 months</option>
+                </select>
+              </label>
+              {period !== "rolling" && (
+                <header className="exportNav">
+                  <button
+                    aria-label="Previous period"
+                    onClick={() => {
+                      setAnchor(month(anchor, period === "monthly" ? -1 : -12));
+                      chooseEvent(0);
+                    }}
+                  >
+                    <ChevronLeft />
+                  </button>
+                  <b>
+                    {period === "monthly"
+                      ? fmt(anchor, { month: "long", year: "numeric" })
+                      : anchor.getFullYear()}
+                  </b>
+                  <button
+                    aria-label="Next period"
+                    onClick={() => {
+                      setAnchor(month(anchor, period === "monthly" ? 1 : 12));
+                      chooseEvent(0);
+                    }}
+                  >
+                    <ChevronRight />
+                  </button>
+                </header>
+              )}
               <p>
-                {account || "All accounts"} · {exportRows.length} payments over
-                the next 12 months. Import the file once into Apple Calendar,
-                Google Calendar or Outlook. Changes won’t sync automatically.
+                {longDate(from)} – {longDate(until)} · {exportRows.length}{" "}
+                payments
               </p>
               <label>
                 <input
@@ -855,7 +900,7 @@ function App({ user, persist }) {
                 />{" "}
                 Include unpaid EMIs from all loans
               </label>
-              {filtered.some((i) => i.id.startsWith("demo")) && (
+              {items.some((i) => i.id.startsWith("demo")) && (
                 <p>
                   Includes sample data. Remove it in Settings before importing
                   real renewals.
@@ -879,11 +924,57 @@ function App({ user, persist }) {
                   checked={privacy}
                   onChange={(e) => hide(e.target.checked)}
                 />{" "}
-                Hide names and prices for work
+                Hide names, amounts and payment details
               </label>
+              {snapshot ? (
+                <section ref={previewRef} className="eventPreview">
+                  <header>
+                    <b>Calendar preview</b>
+                    <div className="eventArrows">
+                      <button
+                        aria-label="Previous event"
+                        disabled={!selectedIndex}
+                        onClick={() => chooseEvent(selectedIndex - 1)}
+                      >
+                        <ChevronLeft />
+                      </button>
+                      <small>
+                        {selectedIndex + 1} / {exportRows.length}
+                      </small>
+                      <button
+                        aria-label="Next event"
+                        disabled={selectedIndex === exportRows.length - 1}
+                        onClick={() => chooseEvent(selectedIndex + 1)}
+                      >
+                        <ChevronRight />
+                      </button>
+                    </div>
+                  </header>
+                  <div className="eventTitle">
+                    <CalendarDays />
+                    <div>
+                      <strong>{snapshot.title}</strong>
+                      <small>{longDate(selected.d)} · All day</small>
+                    </div>
+                  </div>
+                  <p>{snapshot.description}</p>
+                  {!!alarm && (
+                    <small>
+                      Reminder · {alarm} day{alarm > 1 ? "s" : ""} before
+                    </small>
+                  )}
+                </section>
+              ) : (
+                <p>No payments in this period.</p>
+              )}
+              <p className="how">
+                Import the file once in Apple Calendar, Google Calendar or
+                Outlook. Changes won’t sync automatically. Anyone with access to
+                the file can read the details.
+              </p>
               <button
                 className="primary"
-                disabled={!future.length}
+                disabled={!exportRows.length}
                 onClick={exportFile}
               >
                 <Download />

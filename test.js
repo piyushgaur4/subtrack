@@ -413,3 +413,43 @@ const resetAgain = projection({
 });
 assert.equal(resetAgain.rows.length, 185);
 assert(resetAgain.rows[181].amount < 59084.37);
+
+import { exportPeriod, eventDetails, purpose } from "./model.js";
+assert.equal(purpose("iCloud"), "Unlabelled");
+assert.equal(purpose("work"), "Work");
+const anchorDate = date("2028-02-20");
+assert.deepEqual(exportPeriod("monthly", anchorDate, anchorDate).map(iso), [
+  "2028-02-01",
+  "2028-02-29",
+]);
+assert.deepEqual(exportPeriod("yearly", anchorDate, anchorDate).map(iso), [
+  "2028-01-01",
+  "2028-12-31",
+]);
+const [loanReminder] = loanEvents(
+  [floatingHome],
+  date("2027-01-01"),
+  date("2027-01-31"),
+);
+const details = eventDetails(loanReminder, false);
+assert(details.description.includes("Annual interest · 9%"));
+assert(details.description.includes("Balance after EMI"));
+const fullCalendar = calendar([loanReminder], false, 1);
+assert(fullCalendar.split("\r\n").every((s) => Buffer.byteLength(s) <= 75));
+const unfolded = fullCalendar.replaceAll("\r\n ", "");
+assert(
+  unfolded.includes(
+    "DESCRIPTION:" +
+      details.description.replaceAll(",", "\\,").replaceAll("\n", "\\n"),
+  ),
+);
+assert(
+  !/₹|Home loan|Annual interest|Balance/.test(
+    calendar([loanReminder], true, 1),
+  ),
+);
+assert(
+  eventDetails({ ...rows[0], account: "Family" }, false).description.includes(
+    "Purpose · Family",
+  ),
+);
